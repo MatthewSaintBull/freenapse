@@ -60,7 +60,7 @@ the unverified rows come from OpenRazer's device list.
 | Viper V2 Pro, wired | 0x00A5 | 0x1f | classic | 125, 500, 1000 | 30000 | ❓ | — | nobody yet |
 | Viper V3 HyperSpeed | 0x00B8 | 0x1f | classic | 125, 500, 1000 | 30000 | ❓ | — | nobody yet |
 | Viper Mini SE, wired / wireless | 0x009E / 0x009F | 0x1f | HyperPolling | 125, 500, 1000 / 125 .. 8000 | 30000 | ❓ | wireless | nobody yet |
-| Viper 8KHz | 0x0091 | 0xff | HyperPolling | 125, 500 .. 8000 | 20000 | ❓ | — | nobody yet |
+| Viper 8KHz | 0x0091 | 0xff | HyperPolling | 125, 500 .. 8000 | 20000 | ❓ | — | 625045508 (cable, issue 14) |
 | Cobra Pro, wired / wireless | 0x00AF / 0x00B0 | 0x1f | classic | 125, 500, 1000 | 30000 | ❓ | — | nobody yet |
 | Pro Click V2 Vertical, HyperSpeed dongle | 0x00C8 | 0x1f | classic | 125, 500, 1000 | 30000 | ❓ | — | Kosminaut13 (issue 4) |
 | Pro Click V2 Vertical, wired | 0x00C7 | 0x1f | classic | 125, 500, 1000 | 30000 | ❓ | — | nobody yet (shares the dongle row's config file) |
@@ -169,6 +169,24 @@ not listed: codes `0x09` and `0x0a` answer with no function stored while the
 wheel scrolls, so a `scroll-up` or `scroll-down` line in the config is
 ignored on this mouse. The wired row follows the wireless one, has not been
 probed and stays read-only.
+
+**Viper 8KHz.** Wired only, probed and verified by its owner on the cable in
+[issue #14](https://github.com/MatthewSaintBull/freenapse/issues/14) (firmware
+1.0): polling, DPI, DPI stages and a button assignment written and read back.
+It has no battery at all — `battery_level`, `charging`, `idle sleep` and the
+low-battery threshold all answer `NotSupported` — so the row carries
+`battery: false` and `status`/`apply` skip those three. HyperPolling only
+(the classic command answers unsupported), six rates up to 8000 Hz, two
+onboard profiles, macro storage with 23808 of 131072 bytes free, and no
+sensor page: angle and Dynamic Sensitivity are refused. Its ten buttons are
+in `VIPER_8K_BUTTONS`: the five clicks, the wheel, the DPI button `0x60` and
+the two right-flank buttons `0x06` and `0x07`. Those two answer get and set
+over the cable and ship as back and forward, the same two functions as `0x04`
+and `0x05`; "default" plus `apply` (or picking the default binding in the
+window) puts those back/forward bindings back, which is also how a volume
+binding from [issue #15](https://github.com/MatthewSaintBull/freenapse/issues/15)
+is undone — those media keys were the owner's own remap, not the factory
+state.
 
 **Pro Click V2 Vertical.** Verified by its owner through the HyperSpeed
 dongle in [issue #4](https://github.com/MatthewSaintBull/freenapse/issues/4):
