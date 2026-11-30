@@ -122,9 +122,11 @@ pub const DEVICES: &[DeviceSpec] = &[
     // From its owner's probe through the bundled receiver (issue 6, firmware 2.1): the acceleration and
     // angle getters answer Failure, no macro memory, one onboard profile, the wheel is not assignable.
     // That owner confirmed DPI stages, polling, idle sleep, the low-battery threshold and a button
-    // assignment through the receiver; the Hypershift layer was not tried. The cable row follows the
-    // receiver's and has not been probed.
-    spec!(0x00A5, "Razer Viper V2 Pro (wired)", wireless false, tid 0x1f, Classic, RATES_CLASSIC, dpi 30000, sensor false, pairing false, verified false, acceleration false, rotation false, buttons VIPER_V2_PRO_BUTTONS),
+    // assignment through the receiver; the Hypershift layer was not tried. The cable row was probed
+    // over the cable (issue 13): same transaction id 0x1f, firmware 2.1, and the owner confirmed
+    // polling, DPI stages and a normal-layer button assignment there too; a Hypershift write, macros
+    // and pairing were not tried.
+    spec!(0x00A5, "Razer Viper V2 Pro (wired)", wireless false, tid 0x1f, Classic, RATES_CLASSIC, dpi 30000, sensor false, pairing false, verified true, acceleration false, rotation false, buttons VIPER_V2_PRO_BUTTONS),
     spec!(0x00A6, "Razer Viper V2 Pro (wireless)", wireless true, tid 0x1f, Classic, RATES_CLASSIC, dpi 30000, sensor false, pairing false, verified true, acceleration false, rotation false, buttons VIPER_V2_PRO_BUTTONS),
     spec!(0x00B8, "Razer Viper V3 HyperSpeed", wireless true, tid 0x1f, Classic, RATES_CLASSIC, dpi 30000, sensor false, pairing false, verified false),
     spec!(0x009E, "Razer Viper Mini SE (wired)", wireless false, tid 0x1f, HyperPolling, RATES_HYPERPOLLING_WIRED, dpi 30000, sensor false, pairing false, verified false),
@@ -1309,7 +1311,7 @@ mod tests {
         assert_eq!(&VIPER_V2_PRO_BUTTONS[..5], &BUTTONS[..5], "the art expects the five clicks first");
         assert!(VIPER_V2_PRO_BUTTONS.iter().all(|b| b.name != "scroll-up" && b.name != "scroll-down"));
         let (cable, receiver) = (DeviceSpec::find(0x00A5).unwrap(), DeviceSpec::find(0x00A6).unwrap());
-        assert!(receiver.verified && !cable.verified);
+        assert!(receiver.verified && cable.verified);
         for p in [cable, receiver] {
             assert!(!p.supports_acceleration && !p.supports_rotation, "{}", p.name);
             assert_eq!(p.buttons, VIPER_V2_PRO_BUTTONS, "{}", p.name);
@@ -1365,7 +1367,7 @@ mod tests {
         // the Basilisk V3 (issue 5), the Viper V3 Pro SE, wired and through its receiver (issue 8),
         // the Basilisk V3 Pro over its cable and the Mouse Dock Pro (issue 9),
         // and the Viper V2 Pro through its receiver (issue 6).
-        assert_eq!(DEVICES.iter().filter(|d| d.verified).count(), 10);
+        assert_eq!(DEVICES.iter().filter(|d| d.verified).count(), 11);
     }
 
     #[test]

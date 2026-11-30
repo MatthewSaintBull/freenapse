@@ -57,7 +57,7 @@ the unverified rows come from OpenRazer's device list.
 | DeathAdder V3 Pro, wireless | 0x00B7 | 0x1f | classic | 125, 500, 1000 | 35000 | ❓ | — | nobody yet |
 | DeathAdder V3 (wired, 8K) | 0x00B2 | 0x1f | HyperPolling | 125 .. 8000 | 30000 | ❓ | — | nobody yet |
 | Viper V2 Pro, bundled receiver | 0x00A6 | 0x1f | classic `00/05` | 125, 500, 1000 | 30000 | ❓ | — | systmrrr (issue 6) |
-| Viper V2 Pro, wired | 0x00A5 | 0x1f | classic | 125, 500, 1000 | 30000 | ❓ | — | nobody yet |
+| Viper V2 Pro, wired | 0x00A5 | 0x1f | classic | 125, 500, 1000 | 30000 | ❓ | — | 625045508 (cable, issue 13) |
 | Viper V3 HyperSpeed | 0x00B8 | 0x1f | classic | 125, 500, 1000 | 30000 | ❓ | — | nobody yet |
 | Viper Mini SE, wired / wireless | 0x009E / 0x009F | 0x1f | HyperPolling | 125, 500, 1000 / 125 .. 8000 | 30000 | ❓ | wireless | nobody yet |
 | Viper 8KHz | 0x0091 | 0xff | HyperPolling | 125, 500 .. 8000 | 20000 | ❓ | — | nobody yet |
@@ -167,8 +167,11 @@ profile, no macro memory (macros are played in software). Its six buttons are
 in `VIPER_V2_PRO_BUTTONS`: the five clicks and the DPI button. The wheel is
 not listed: codes `0x09` and `0x0a` answer with no function stored while the
 wheel scrolls, so a `scroll-up` or `scroll-down` line in the config is
-ignored on this mouse. The wired row follows the wireless one, has not been
-probed and stays read-only.
+ignored on this mouse. The wired row was probed on the cable in
+[issue #13](https://github.com/MatthewSaintBull/freenapse/issues/13) and
+verified by the same owner there: polling rate, DPI stages and a
+normal-layer button assignment write and read back; a Hypershift-layer
+write, macros and pairing were not tried.
 
 **Pro Click V2 Vertical.** Verified by its owner through the HyperSpeed
 dongle in [issue #4](https://github.com/MatthewSaintBull/freenapse/issues/4):
