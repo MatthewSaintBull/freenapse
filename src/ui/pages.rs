@@ -1056,6 +1056,8 @@ fn pretty_button(name: &str) -> String {
         "scroll-up" => "Scroll up",
         "scroll-down" => "Scroll down",
         "dpi" => "DPI button",
+        "right-front" => "Right front side button",
+        "right-rear" => "Right rear side button",
         "dpi-up" => "DPI up",
         "dpi-down" => "DPI down",
         "tilt-left" => "Wheel tilt left",
@@ -1726,6 +1728,9 @@ fn extra_shapes(g: &MouseGeom, buttons: &[crate::device::PhysicalButton]) -> Vec
         ("dpi-up", (g.cx - dpi_w / 2, g.top + g.h * 32 / 100, dpi_w, dpi_h)),
         ("dpi-down", (g.cx - dpi_w / 2, g.top + g.h * 37 / 100, dpi_w, dpi_h)),
         ("clutch", (l - 12, g.top + g.h * 62 / 100, 16, g.h * 8 / 100)),
+        // The right flank: two buttons behind the right edge of the body, above the grip.
+        ("right-front", (g.cx + g.w / 2 - 16, g.top + g.h * 44 / 100, 12, g.h * 6 / 100)),
+        ("right-rear", (g.cx + g.w / 2 - 16, g.top + g.h * 53 / 100, 12, g.h * 6 / 100)),
     ]
 }
 
