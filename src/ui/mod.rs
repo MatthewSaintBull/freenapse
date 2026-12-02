@@ -16,6 +16,7 @@ mod draw;
 mod pages;
 mod record;
 
+use crate::i18n::{format_message, tr};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem;
@@ -47,6 +48,8 @@ use draw::*;
 pub const WM_UI_CONFIG_CHANGED: u32 = WM_APP + 3;
 /// Posted to the owner window when the settings window closes.
 pub const WM_UI_CLOSED: u32 = WM_APP + 4;
+/// Locale changes never trigger a hardware refresh or reset an active game profile.
+pub const WM_UI_LANGUAGE_CHANGED: u32 = WM_APP + 8;
 /// Posted by the game scan thread; `lparam` = `Box<Vec<Game>>`.
 const WM_LIBRARY: u32 = WM_APP + 10;
 /// Posted by the mouse I/O thread when a job is done; `lparam` = `Box<Done>`.
@@ -159,42 +162,42 @@ impl Page {
 
     pub fn title(self) -> &'static str {
         match self {
-            Page::Customize => "CUSTOMIZE",
-            Page::Performance => "PERFORMANCE",
-            Page::Calibration => "CALIBRATION",
-            Page::Power => "POWER",
-            Page::Games => "GAMES",
-            Page::Devices => "DEVICES",
-            Page::Roadmap => "ROADMAP",
-            Page::App => "SETTINGS",
+            Page::Customize => tr("CUSTOMIZE"),
+            Page::Performance => tr("PERFORMANCE"),
+            Page::Calibration => tr("CALIBRATION"),
+            Page::Power => tr("POWER"),
+            Page::Games => tr("GAMES"),
+            Page::Devices => tr("DEVICES"),
+            Page::Roadmap => tr("ROADMAP"),
+            Page::App => tr("SETTINGS"),
         }
     }
 
     /// Sidebar and title bar name.
     pub fn label(self) -> &'static str {
         match self {
-            Page::Customize => "Customize",
-            Page::Performance => "Performance",
-            Page::Calibration => "Calibration",
-            Page::Power => "Power",
-            Page::Games => "Games",
-            Page::Devices => "Devices",
-            Page::Roadmap => "Roadmap",
-            Page::App => "Settings",
+            Page::Customize => tr("Customize"),
+            Page::Performance => tr("Performance"),
+            Page::Calibration => tr("Calibration"),
+            Page::Power => tr("Power"),
+            Page::Games => tr("Games"),
+            Page::Devices => tr("Devices"),
+            Page::Roadmap => tr("Roadmap"),
+            Page::App => tr("Settings"),
         }
     }
 
     /// One line under the title.
     pub fn subtitle(self) -> &'static str {
         match self {
-            Page::Customize => "Button assignments, Hypershift and macros, stored in the mouse",
-            Page::Performance => "Sensitivity, Dynamic Sensitivity, polling rate and rotation",
-            Page::Calibration => "Lift-off and landing on your surface",
-            Page::Power => "Battery, sleep and the HyperPolling dongle",
-            Page::Games => "Profiles that switch on while a game is in the foreground",
-            Page::Devices => "The Razer mice freenapse knows, and how far each one goes",
-            Page::Roadmap => "What freenapse does compared with Razer Synapse 4",
-            Page::App => "Tray app, onboard profile, dongle pairing and device info",
+            Page::Customize => tr("Button assignments, Hypershift and macros, stored in the mouse"),
+            Page::Performance => tr("Sensitivity, Dynamic Sensitivity, polling rate and rotation"),
+            Page::Calibration => tr("Lift-off and landing on your surface"),
+            Page::Power => tr("Battery, sleep and the HyperPolling dongle"),
+            Page::Games => tr("Profiles that switch on while a game is in the foreground"),
+            Page::Devices => tr("The Razer mice freenapse knows, and how far each one goes"),
+            Page::Roadmap => tr("What freenapse does compared with Razer Synapse 4"),
+            Page::App => tr("Tray app, onboard profile, dongle pairing and device info"),
         }
     }
 
@@ -254,6 +257,7 @@ pub enum Id {
     DongleLed,
     NotifyPercent,
     PollSeconds,
+    Language,
     Autostart,
     OpenConfig,
     Reimport,
@@ -352,6 +356,8 @@ pub enum Kind {
     },
     /// Segmented control. `xs` are the option spans relative to `rect.left`.
     Chips {
+        /// First option's index in the complete group when rows wrap.
+        offset: usize,
         options: Vec<String>,
         selected: Option<usize>,
         xs: Vec<(i32, i32)>,
@@ -990,6 +996,7 @@ impl Ui {
         let h = self.s(WIN_H).min(wh - self.s(24)).max(self.s(MIN_H).min(wh));
         SetWindowPos(self.hwnd, 0, work.left + ((ww - w) / 2).max(0), work.top + ((wh - h) / 2).max(0), w, h, SWP_NOZORDER | SWP_NOACTIVATE);
 
+        crate::i18n::initialise();
         self.start_io();
         self.load_config();
         self.read_live(true);
@@ -1027,7 +1034,7 @@ impl Ui {
         }
         self.last_good = self.cfg.clone();
         if let Some(e) = self.cfg_error.clone() {
-            self.set_status(&format!("Config file error: {e}"), ERR);
+            self.set_status(&format_message("Config file error: {e}", &[("e", e.to_string())]), ERR);
         }
     }
 
@@ -1207,7 +1214,7 @@ impl Ui {
                     }
                     Box::new(|_| {})
                 });
-                self.set_status("Pairing mode ended (no device paired within 90 s)", WARN);
+                self.set_status(tr("Pairing mode ended (no device paired within 90 s)"), WARN);
                 repaint = true;
             } else if self.io_busy == 0 {
                 // Poll the dongle: a newly paired device shows up in its list.
@@ -1373,7 +1380,7 @@ impl Ui {
                     SendMessageW(h, WM_SETFONT, self.fonts.body as usize, 1);
                     if wgt.id == Id::GameFilter {
                         // EM_SETCUEBANNER: placeholder text while the box is empty.
-                        SendMessageW(h, 0x1501, 1, wide("Search games").as_ptr() as isize);
+                        SendMessageW(h, 0x1501, 1, wide(tr("Search games")).as_ptr() as isize);
                     }
                     let old = SetWindowLongPtrW(h, GWLP_WNDPROC, edit_proc as *const () as usize as isize);
                     if OLD_EDIT_PROC.load(std::sync::atomic::Ordering::Relaxed) == 0 {
@@ -1518,7 +1525,7 @@ impl Ui {
             if self.pending {
                 let x = left + s(MARGIN);
                 icon(dc, self.fonts.icon_sm, x + s(6), fy + s(FOOTER_H) / 2, Icon::Info, WARN);
-                text(dc, &rect(x + s(22), fy, w - x - s(40), s(FOOTER_H)), "Changes pending: move the mouse to wake it up", self.fonts.small, WARN, DT_ROW);
+                text(dc, &rect(x + s(22), fy, w - x - s(40), s(FOOTER_H)), tr("Changes pending: move the mouse to wake it up"), self.fonts.small, WARN, DT_ROW);
             }
             return;
         };
@@ -1565,15 +1572,16 @@ impl Ui {
         round(dc, &tile, s(5), Some(ACCENT), None);
         logo_mark(dc, tile.left, tile.top, s(24), ON_ACCENT, ON_ACCENT);
         text(dc, &rect(s(50), cy - s(14), sw - s(60), s(24)), "freenapse", self.fonts.logo, TEXT, DT_ROW);
-        text(dc, &rect(s(51), cy + s(8), sw - s(60), s(16)), "Mouse control", self.fonts.small, DIM, DT_ROW);
+        text(dc, &rect(s(51), cy + s(8), sw - s(60), s(16)), tr("Mouse control"), self.fonts.small, DIM, DT_ROW);
 
         // Device card.
         let ch = s(DEVICE_CARD_H);
         let cr = rect(s(NAV_PAD), h - s(FOOTER_H) - ch - s(4), sw - s(2 * NAV_PAD), ch);
         card(dc, &cr, s(4));
         let online = self.connected && !self.asleep;
-        let model = if self.spec.is_placeholder() { "No mouse yet" } else { self.spec.name.trim_start_matches("Razer ").split(" (").next().unwrap_or("Mouse") }
-            .to_string();
+        let model =
+            if self.spec.is_placeholder() { tr("No mouse yet") } else { self.spec.name.trim_start_matches("Razer ").split(" (").next().unwrap_or(tr("Mouse")) }
+                .to_string();
         text(dc, &rect(cr.left + s(16), cr.top + s(12), cr.right - cr.left - s(52), s(20)), &model, self.fonts.bold, TEXT, DT_ROW);
         let (licon, lcol) = match (self.connected, self.asleep, self.wireless) {
             (false, _, _) => (Icon::Warning, DIM),
@@ -1583,31 +1591,34 @@ impl Ui {
         };
         icon(dc, self.fonts.icon, cr.right - s(24), cr.top + s(22), licon, lcol);
         let sub = match (self.connected, self.asleep) {
-            (false, _) => "Not connected".to_string(),
-            (true, true) => "Asleep, move it to wake".to_string(),
+            (false, _) => tr("Not connected").to_string(),
+            (true, true) => tr("Asleep, move it to wake").to_string(),
             (true, false) => match (self.fw, self.dongle_fw) {
-                (Some((a, b)), Some((c, d))) => format!("fw {a}.{b}  ·  dongle {c}.{d}"),
-                (Some((a, b)), None) => format!("Firmware {a}.{b}"),
+                (Some((a, b)), Some((c, d))) => format_message(
+                    "fw {a}.{b}  ·  dongle {c}.{d}",
+                    &[("a", format!("{}", a)), ("b", format!("{}", b)), ("c", format!("{}", c)), ("d", format!("{}", d))],
+                ),
+                (Some((a, b)), None) => format_message("Firmware {a}.{b}", &[("a", format!("{}", a)), ("b", format!("{}", b))]),
                 _ => {
                     if self.wireless {
-                        "HyperSpeed wireless".to_string()
+                        tr("HyperSpeed wireless").to_string()
                     } else {
-                        "Wired".to_string()
+                        tr("Wired").to_string()
                     }
                 }
             },
         };
         // An unverified mouse says so wherever the window is: read-only, or being tested by its owner.
         let sub = if self.connected && !self.spec.verified && !self.spec.is_placeholder() {
-            format!("{}  ·  {sub}", if self.cfg.device.allow_unverified.allows(self.spec.product_id) { "Testing" } else { "Read-only" })
+            format!("{}  ·  {sub}", if self.cfg.device.allow_unverified.allows(self.spec.product_id) { tr("Testing") } else { tr("Read-only") })
         } else {
             sub
         };
         text(dc, &rect(cr.left + s(16), cr.top + s(32), cr.right - cr.left - s(32), s(16)), &sub, self.fonts.small, MUTED, DT_ROW);
         // Battery bar with the percentage at its right.
         let (bcol, pct, label) = match self.battery {
-            Some(b) if b.wired => (BLUE, 100, "wired".to_string()),
-            Some(b) if b.charging => (BLUE, b.percent as i32, format!("{}% charging", b.percent)),
+            Some(b) if b.wired => (BLUE, 100, tr("wired").to_string()),
+            Some(b) if b.charging => (BLUE, b.percent as i32, format_message("{}% charging", &[("0", format!("{}", b.percent))])),
             Some(b) if b.percent as u32 <= self.cfg.tray.notify_percent as u32 => (WARN, b.percent as i32, format!("{}%", b.percent)),
             Some(b) => (ACCENT, b.percent as i32, format!("{}%", b.percent)),
             None => (DIM, 0, "--".to_string()),
@@ -1671,7 +1682,7 @@ impl Ui {
                 let cx = if *on { r.right - s(4) - s(6) } else { r.left + s(4) + s(6) };
                 circle(dc, cx, r.top + h / 2, kr, Some(if *on { ON_ACCENT } else { MUTED }), None);
             }
-            Kind::Chips { options, selected, xs } => {
+            Kind::Chips { options, selected, xs, .. } => {
                 // DESIGN.md 4.9: flat chips, the selected one filled with the accent.
                 let hot_i = if hot { self.chip_at(wgt, self.cursor_x_in(wgt)) } else { None };
                 let h = r.bottom - r.top;
@@ -1922,10 +1933,17 @@ impl Ui {
             // Name over a fade at the bottom; the launcher only on hover (no badge at rest).
             let fade = h * 46 / 100;
             alpha_vgradient(dc, &rect(r.left, r.bottom - fade, w, fade), BLACK, 0, 215);
-            let sub_h = if sub.is_empty() { 0 } else { s(16) };
+            let sub_h = if sub.is_empty() {
+                0
+            } else if sub.contains('\n') {
+                s(32)
+            } else {
+                s(16)
+            };
             text(dc, &rect(r.left + s(10), r.bottom - s(26) - sub_h, w - s(20), s(20)), title, self.fonts.bold, TEXT, DT_ROW);
             if sub_h > 0 {
-                text(dc, &rect(r.left + s(10), r.bottom - s(24), w - s(20), s(16)), sub, self.fonts.small, MUTED, DT_ROW);
+                let flags = if sub.contains('\n') { DT_LEFT_ | DT_NOPREFIX_ } else { DT_ROW };
+                text(dc, &rect(r.left + s(10), r.bottom - s(8) - sub_h, w - s(20), sub_h), sub, self.fonts.small, MUTED, flags);
             }
             if hot && !badge.is_empty() {
                 let bw = text_width(dc, self.fonts.caps, badge) + s(22);
@@ -2016,7 +2034,7 @@ impl Ui {
             text(dc, &rect(r.left + s(6), y - s(9), s(36), s(18)), &label, self.fonts.small, MUTED, DT_ROW);
         }
         // Axis names.
-        text(dc, &rect(plot.right - s(60), plot.top + s(2), s(58), s(16)), "speed", self.fonts.small, DIM, DT_ROW);
+        text(dc, &rect(plot.right - s(60), plot.top + s(2), s(58), s(16)), tr("speed"), self.fonts.small, DIM, DT_ROW);
         // The curve: sample i is speed i+1; the point at speed 0 is the first control point.
         let color = if editable { ACCENT } else { BLUE };
         let mut pts: Vec<POINT> = Vec::with_capacity(accel::MAX_SPEED as usize + 1);
@@ -2086,10 +2104,10 @@ impl Ui {
         reflection(dc, &shell, 24);
         let tx = x + bw + s(28);
         let (big, small) = match self.battery {
-            Some(b) if b.wired => ("Wired".to_string(), "No battery: powered by the cable".to_string()),
-            Some(b) => (format!("{}%", b.percent), if b.charging { "Charging".to_string() } else { "On battery".to_string() }),
-            None if self.asleep => ("--".to_string(), "Mouse asleep: move it to refresh".to_string()),
-            None => ("--".to_string(), "Mouse not connected".to_string()),
+            Some(b) if b.wired => (tr("Wired").to_string(), tr("No battery: powered by the cable").to_string()),
+            Some(b) => (format!("{}%", b.percent), if b.charging { tr("Charging").to_string() } else { tr("On battery").to_string() }),
+            None if self.asleep => ("--".to_string(), tr("Mouse asleep: move it to refresh").to_string()),
+            None => ("--".to_string(), tr("Mouse not connected").to_string()),
         };
         text(dc, &rect(tx, y - s(8), r.right - tx, s(48)), &big, self.fonts.big, TEXT, DT_ROW);
         text(dc, &rect(tx, y + s(36), r.right - tx, s(20)), &small, self.fonts.body, MUTED, DT_ROW);
@@ -2182,7 +2200,7 @@ impl Ui {
         let py = y - self.content_top() + self.scroll;
         let act = match &wgt.kind {
             Kind::Toggle { on } => Act::Toggle(!*on),
-            Kind::Chips { .. } => Act::Chip(self.chip_at(wgt, x - wgt.rect.left)),
+            Kind::Chips { offset, .. } => Act::Chip(self.chip_at(wgt, x - wgt.rect.left).map(|k| k + offset)),
             Kind::Slider { .. } => Act::Slider(self.slider_value_at(wgt, x)),
             Kind::Button { .. } => Act::Button,
             Kind::Radio { .. } | Kind::Row { .. } | Kind::Nav { .. } | Kind::Tile { .. } | Kind::Link { .. } => Act::Click,
@@ -2488,7 +2506,7 @@ impl Ui {
         self.scanning = false;
         if manual {
             let n = self.library.len();
-            self.set_status(&format!("Found {n} installed game{}", if n == 1 { "" } else { "s" }), ACCENT);
+            self.set_status(&format_message("Found {n} installed game{}", &[("n", n.to_string()), ("0", (if n == 1 { "" } else { "s" }).to_string())]), ACCENT);
         }
         self.layout();
         InvalidateRect(self.hwnd, ptr::null(), 0);
@@ -2566,13 +2584,13 @@ impl Ui {
         let n = self.cfg.games.len();
         self.commit(Write::None);
         if self.cfg.games.len() == n {
-            self.set_status(&format!("Profile created for {name}: pick its DPI stage and polling rate"), ACCENT);
+            self.set_status(&format_message("Profile created for {name}: pick its DPI stage and polling rate", &[("name", name.to_string())]), ACCENT);
         }
     }
 
     /// Ask for a program with the standard Open dialog and give it a profile.
     unsafe fn browse_program(&mut self) {
-        if let Some(path) = self.open_dialog("Choose the game's program", "Programs (*.exe)\0*.exe\0All files (*.*)\0*.*\0\0") {
+        if let Some(path) = self.open_dialog(tr("Choose the game's program"), "Programs (*.exe)\0*.exe\0All files (*.*)\0*.*\0\0") {
             self.add_program(&path);
         }
     }
@@ -2585,7 +2603,7 @@ impl Ui {
         CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
         let mut file = [0u16; 1024];
         let filter: Vec<u16> = filter.encode_utf16().collect();
-        let title = wide(title);
+        let title = wide(tr(title));
         let mut ofn: OPENFILENAMEW = mem::zeroed();
         ofn.lStructSize = mem::size_of::<OPENFILENAMEW>() as u32;
         ofn.hwndOwner = self.hwnd;
@@ -2612,7 +2630,7 @@ impl Ui {
             self.sel_game = i;
             self.game_open = true;
             self.scroll_to = Some(Id::GameRow(i));
-            self.set_status(&format!("{exe} already has a profile"), WARN);
+            self.set_status(&format_message("{exe} already has a profile", &[("exe", exe.to_string())]), WARN);
             self.layout();
             InvalidateRect(self.hwnd, ptr::null(), 0);
             return;
@@ -2690,7 +2708,7 @@ impl Ui {
         self.rec_count = 0;
         self.rec_secs = 0;
         SetTimer(self.hwnd, TIMER_RECORD, 10, None);
-        self.set_status("Recording: press keys and mouse buttons, then click Stop or press Esc", WARN);
+        self.set_status(tr("Recording: press keys and mouse buttons, then click Stop or press Esc"), WARN);
         self.layout();
         InvalidateRect(self.hwnd, ptr::null(), 0);
     }
@@ -2716,7 +2734,7 @@ impl Ui {
         let Some((rec, id)) = self.recording.take() else { return };
         let events = rec.finish();
         if events.is_empty() {
-            self.set_status("Nothing recorded; the macro is unchanged", WARN);
+            self.set_status(tr("Nothing recorded; the macro is unchanged"), WARN);
             self.layout();
             InvalidateRect(self.hwnd, ptr::null(), 0);
             return;
@@ -2725,7 +2743,7 @@ impl Ui {
         match self.cfg.macros.iter_mut().find(|m| m.id == id) {
             Some(m) => m.events = specs,
             None => {
-                self.cfg.macros.push(MacroConfig { id, name: format!("Macro {id}"), events: specs });
+                self.cfg.macros.push(MacroConfig { id, name: format_message("Macro {id}", &[("id", format!("{}", id))]), events: specs });
                 self.sel_macro = Some(self.cfg.macros.len() - 1);
             }
         }
@@ -2978,7 +2996,7 @@ impl Ui {
                 if self.sel_game < self.cfg.games.len() {
                     // A launcher game goes back to the installed games list.
                     let name = self.cfg.games.remove(self.sel_game).label();
-                    self.set_status(&format!("Profile of {name} removed"), ACCENT);
+                    self.set_status(&format_message("Profile of {name} removed", &[("name", name.to_string())]), ACCENT);
                     self.game_open = false;
                     self.sel_game = self.sel_game.min(self.cfg.games.len().saturating_sub(1));
                     if let Layer::Game(_) = self.layer {
@@ -3008,7 +3026,7 @@ impl Ui {
             Id::Unpair => {
                 if !self.confirm_unpair {
                     self.confirm_unpair = true;
-                    self.set_status("Unpairing stops the mouse working until it is paired again. Click \"Yes, unpair\" to confirm", WARN);
+                    self.set_status(tr("Unpairing stops the mouse working until it is paired again. Click \"Yes, unpair\" to confirm"), WARN);
                     self.layout();
                     InvalidateRect(self.hwnd, ptr::null(), 0);
                     return;
@@ -3155,6 +3173,20 @@ impl Ui {
                 self.cfg.tray.notify_percent = v.clamp(5, 50) as u8;
                 Write::None
             }
+            Id::Language => {
+                let language = if v == 1 { crate::i18n::Language::Russian } else { crate::i18n::Language::English };
+                if let Err(e) = crate::i18n::save_language(language) {
+                    self.set_status(&e, ERR);
+                    self.repaint();
+                    return;
+                }
+                self.set_status(tr("Language saved"), ACCENT);
+                if self.owner != 0 {
+                    PostMessageW(self.owner, WM_UI_LANGUAGE_CHANGED, 0, 0);
+                }
+                self.repaint();
+                return;
+            }
             Id::PollSeconds => {
                 self.cfg.tray.poll_seconds = v.clamp(10, 600) as u32;
                 Write::None
@@ -3163,7 +3195,7 @@ impl Ui {
                 match autostart::set(v == 1) {
                     Ok(()) => {
                         self.autostart = v == 1;
-                        self.set_status(if v == 1 { "The tray app will start at login" } else { "Autostart disabled" }, ACCENT);
+                        self.set_status(if v == 1 { tr("The tray app will start at login") } else { tr("Autostart disabled") }, ACCENT);
                     }
                     Err(e) => self.set_status(&e, ERR),
                 }
@@ -3238,7 +3270,7 @@ impl Ui {
                     "System" => Some("system:sleep".to_string()),
                     "Macro" => {
                         let Some(m) = self.cfg.macros.first() else {
-                            self.set_status("No macros yet: record one in the MACROS section below", WARN);
+                            self.set_status(tr("No macros yet: record one in the MACROS section below"), WARN);
                             self.layout();
                             InvalidateRect(self.hwnd, ptr::null(), 0);
                             return;
@@ -3247,7 +3279,7 @@ impl Ui {
                     }
                     "Program" => {
                         // A one-step macro that the tray app plays: pick the program now.
-                        let Some(path) = self.open_dialog("Program to start with this button", "Programs (*.exe)\0*.exe\0All files (*.*)\0*.*\0\0") else {
+                        let Some(path) = self.open_dialog(tr("Program to start with this button"), "Programs (*.exe)\0*.exe\0All files (*.*)\0*.*\0\0") else {
                             self.layout();
                             InvalidateRect(self.hwnd, ptr::null(), 0);
                             return;
@@ -3327,7 +3359,7 @@ impl Ui {
     /// undone in the window too.
     unsafe fn commit(&mut self, write: Write) {
         if let Err(e) = self.cfg.validate_for(&self.spec) {
-            self.set_status(&format!("Not changed: {e}"), ERR);
+            self.set_status(&format_message("Not changed: {e}", &[("e", e.to_string())]), ERR);
             self.cfg = self.last_good.clone();
             self.key_mode = None;
             self.layout();
@@ -3340,7 +3372,7 @@ impl Ui {
         self.last_good = self.cfg.clone();
         if write != Write::None {
             // The window updates now; the mouse is written in the background (write_done follows).
-            self.set_status("Saving to the mouse...", MUTED);
+            self.set_status(tr("Saving to the mouse..."), MUTED);
             let cfg = self.cfg.clone();
             self.io(move |dev| {
                 let result = dev.mouse().and_then(|m| Self::write_to(m, &cfg, write));
@@ -3480,14 +3512,14 @@ impl Ui {
                     Write::Pair(PairAct::Start) => "Dongle in pairing mode: switch the mouse off and on next to it",
                     Write::Pair(PairAct::Cancel) => "Pairing mode cancelled",
                     Write::Pair(PairAct::Unpair) => "Unpaired. Use \"Pair a device\" to pair the mouse again",
-                    Write::Pair(PairAct::Auto(_)) => "Auto-pairing setting saved to the dongle",
-                    _ => "Saved to the mouse",
+                    Write::Pair(PairAct::Auto(_)) => tr("Auto-pairing setting saved to the dongle"),
+                    _ => tr("Saved to the mouse"),
                 };
                 // Pairing steps and the plain message are their own headline.
                 if matches!(write, Write::Pair(_) | Write::MacroDelete(_)) || msg == "Saved to the mouse" {
                     self.set_status(msg, ACCENT);
                 } else {
-                    self.set_notice("Saved to the mouse", msg, ACCENT);
+                    self.set_notice(tr("Saved to the mouse"), msg, ACCENT);
                 }
                 true
             }
@@ -3496,8 +3528,8 @@ impl Ui {
                 self.battery = None;
                 self.pending = true;
                 self.set_notice(
-                    "Not on the mouse yet",
-                    "The mouse is not connected. The change is in the config file and is written when the mouse is back.",
+                    tr("Not on the mouse yet"),
+                    tr("The mouse is not connected. The change is in the config file and is written when the mouse is back."),
                     WARN,
                 );
                 false
@@ -3506,7 +3538,7 @@ impl Ui {
                 self.asleep = false;
                 self.pending = false;
                 self.set_notice(
-                    "Not saved to the mouse",
+                    tr("Not saved to the mouse"),
                     "This mouse is not verified, so freenapse only reads it. Your change is in the config file, not in the mouse. \
                      To write it, switch on \"Allow writes to this mouse\" on the Devices page.",
                     ERR,
@@ -3516,19 +3548,27 @@ impl Ui {
             Err(HidError::Unsupported(e)) => {
                 self.asleep = false;
                 self.pending = false;
-                self.set_notice("Not saved to the mouse", &format!("The mouse rejected the change: {e}. It is in the config file only."), ERR);
+                self.set_notice(
+                    tr("Not saved to the mouse"),
+                    &format_message("The mouse rejected the change: {e}. It is in the config file only.", &[("e", e.to_string())]),
+                    ERR,
+                );
                 false
             }
             Err(e) if is_asleep_error(&e) => {
                 self.asleep = true;
                 self.pending = true;
-                self.set_notice("Not on the mouse yet", "The mouse is asleep. Move it and the change is written.", WARN);
+                self.set_notice(tr("Not on the mouse yet"), tr("The mouse is asleep. Move it and the change is written."), WARN);
                 false
             }
             Err(e) => {
                 self.asleep = false;
                 self.pending = false;
-                self.set_notice("Not saved to the mouse", &format!("The change is in the config file, but writing it to the mouse failed: {e}"), ERR);
+                self.set_notice(
+                    tr("Not saved to the mouse"),
+                    &format_message("The change is in the config file, but writing it to the mouse failed: {e}", &[("e", format!("{}", e))]),
+                    ERR,
+                );
                 false
             }
         };
@@ -3569,7 +3609,7 @@ impl Ui {
                         ui.pending = false;
                         ui.asleep = false;
                         ui.connected = true;
-                        ui.set_status(if changes.is_empty() { "The mouse is up to date" } else { "Pending changes applied to the mouse" }, ACCENT);
+                        ui.set_status(if changes.is_empty() { tr("The mouse is up to date") } else { tr("Pending changes applied to the mouse") }, ACCENT);
                         if ui.owner != 0 {
                             unsafe { PostMessageW(ui.owner, WM_UI_CONFIG_CHANGED, 1, 0) };
                         }
@@ -3580,7 +3620,7 @@ impl Ui {
                     Err(e) => {
                         ui.pending = false;
                         ui.asleep = false;
-                        ui.set_status(&format!("Not applied to the mouse: {e}"), ERR);
+                        ui.set_status(&format_message("Not applied to the mouse: {e}", &[("e", format!("{}", e))]), ERR);
                     }
                 }
                 ui.repaint();
@@ -3589,7 +3629,7 @@ impl Ui {
     }
 
     unsafe fn reimport(&mut self) {
-        self.set_status("Reading the mouse...", MUTED);
+        self.set_status(tr("Reading the mouse..."), MUTED);
         self.io(|dev| {
             let result = dev.mouse().and_then(apply::import);
             dev.check(&result);
@@ -3604,14 +3644,14 @@ impl Ui {
                         if let Err(e) = Config::write_new(&config_path(), &ui.cfg) {
                             ui.set_status(&e, ERR);
                         } else {
-                            ui.set_status("Config rebuilt from the mouse's onboard settings", ACCENT);
+                            ui.set_status(tr("Config rebuilt from the mouse's onboard settings"), ACCENT);
                         }
                         if ui.owner != 0 {
                             unsafe { PostMessageW(ui.owner, WM_UI_CONFIG_CHANGED, 1, 0) };
                         }
                     }
-                    Err(HidError::NotFound) => ui.set_status("Mouse not connected", ERR),
-                    Err(e) => ui.set_status(&format!("Could not read the mouse: {e}"), ERR),
+                    Err(HidError::NotFound) => ui.set_status(tr("Mouse not connected"), ERR),
+                    Err(e) => ui.set_status(&format_message("Could not read the mouse: {e}", &[("e", format!("{}", e))]), ERR),
                 }
                 ui.repaint();
             })

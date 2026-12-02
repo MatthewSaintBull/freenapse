@@ -56,6 +56,7 @@ Legend: ✅ done and verified on the mouse, 🟡 partial, ❌ not yet, 🚫 out 
 
 | Feature | Status | Notes |
 |---|---|---|
+| English / Russian UI language | ✅ | immediate switch in Settings; app-wide `ui.toml`, independent of mouse settings. CLI and low-level errors remain English |
 | Settings window (game-client layout: navigation pane, settings-row cards, cover tiles; DESIGN.md), immediate apply | ✅ | pending while the mouse sleeps, written when it wakes |
 | Tray icon: battery, DPI stage, polling rate menu | ✅ | |
 | Config file, import from the mouse, re-apply | ✅ | `%APPDATA%\freenapse\config.toml` |

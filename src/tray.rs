@@ -4,6 +4,7 @@
 
 #![allow(non_snake_case, unsafe_op_in_unsafe_fn)]
 
+use crate::i18n::{format_message, tr};
 use std::ffi::c_void;
 use std::mem;
 use std::ptr;
@@ -135,6 +136,7 @@ pub fn run(open_settings: bool) {
             }
         };
 
+        crate::i18n::initialise();
         load_soft_macros(&config);
         install_hook();
         let app = Box::new(App {
@@ -326,6 +328,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     0
                 }
                 ui::WM_UI_CLOSED => 0,
+                ui::WM_UI_LANGUAGE_CHANGED => {
+                    (*app).update_tray();
+                    0
+                }
                 WM_DEVICECHANGE => {
                     let event = wparam as u32;
                     if event == DBT_DEVICEARRIVAL {
@@ -336,7 +342,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                             if (*app).mouse.as_ref().is_some_and(|m| m.path().eq_ignore_ascii_case(&name)) {
                                 (*app).mouse = None;
                                 (*app).battery = None;
-                                (*app).last_error = Some("mouse unplugged".into());
+                                (*app).last_error = Some(tr("mouse unplugged").into());
                                 (*app).update_tray();
                             }
                         }
@@ -377,7 +383,7 @@ impl App {
         self.nid.uCallbackMessage = WM_TRAY;
         self.nid.Anonymous.uVersion = NOTIFYICON_VERSION_4;
         self.set_icon();
-        copy_wide(&mut self.nid.szTip, "freenapse: connecting...");
+        copy_wide(&mut self.nid.szTip, tr("freenapse: connecting..."));
         self.show_icon();
     }
 
@@ -417,13 +423,24 @@ impl App {
         match (self.battery, self.mouse.as_ref()) {
             (Some(b), _) => {
                 if b.wired {
-                    tip.push_str("\nWired, no battery");
+                    tip.push('\n');
+                    tip.push_str(tr("Wired, no battery"));
                 } else {
-                    tip.push_str(&format!("\nBattery {}%{}", b.percent, if b.charging { " (charging)" } else { "" }));
+                    tip.push('\n');
+                    tip.push_str(&format_message(
+                        "Battery {}%{}",
+                        &[("0", b.percent.to_string()), ("1", if b.charging { tr(" (charging)") } else { "" }.to_string())],
+                    ));
                 }
             }
-            (None, Some(_)) => tip.push_str("\nMouse asleep: move it to refresh"),
-            (None, None) => tip.push_str("\nMouse not found"),
+            (None, Some(_)) => {
+                tip.push('\n');
+                tip.push_str(tr("Mouse asleep: move it to refresh"));
+            }
+            (None, None) => {
+                tip.push('\n');
+                tip.push_str(tr("Mouse not found"));
+            }
         }
         if let Some(st) = &self.stages {
             if let Some(d) = st.stages.get(st.active.saturating_sub(1) as usize) {
@@ -431,16 +448,20 @@ impl App {
             }
         }
         if let Some(p) = self.polling {
-            tip.push_str(&format!("\n{p} Hz"));
+            tip.push('\n');
+            tip.push_str(&format_message("{p} Hz", &[("p", p.to_string())]));
         }
         if let Some(g) = self.game_mode.as_deref().and_then(|k| self.config.game_by_key(k)) {
-            tip.push_str(&format!("\nGame profile: {}", g.name));
+            tip.push('\n');
+            tip.push_str(&format_message("Game profile: {}", &[("0", g.name.clone())]));
         }
         if let Some(e) = &self.config_error {
-            tip.push_str(&format!("\nConfig error: {e}"));
+            tip.push('\n');
+            tip.push_str(&format_message("Config error: {e}", &[("e", e.clone())]));
         }
         if let Some(v) = &self.update_tag {
-            tip.push_str(&format!("\nUpdate {v} available"));
+            tip.push('\n');
+            tip.push_str(&format_message("Update {v} available", &[("v", v.clone())]));
         }
         copy_wide(&mut self.nid.szTip, &tip);
         self.nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
@@ -451,8 +472,8 @@ impl App {
     unsafe fn repair_autostart(&mut self) {
         if crate::autostart::repair() {
             self.notify(
-                "freenapse starts at login again",
-                "The entry that starts freenapse at login was missing or pointed to another copy of freenapse.exe. It now starts this one.",
+                tr("freenapse starts at login again"),
+                tr("The entry that starts freenapse at login was missing or pointed to another copy of freenapse.exe. It now starts this one."),
                 false,
             );
         }
@@ -516,7 +537,7 @@ impl App {
                     self.need_import = false;
                     self.note_config_mtime();
                     self.config_applied = true;
-                    self.notify("freenapse", "Saved the mouse's current settings as your config file", false);
+                    self.notify("freenapse", tr("Saved the mouse's current settings as your config file"), false);
                 }
                 Err(e) => {
                     self.last_error = Some(e.to_string());
@@ -548,7 +569,7 @@ impl App {
                     self.game_mode = None;
                     self.game_wanted = None;
                     if n > 0 {
-                        self.notify("freenapse", &format!("Applied {n} setting(s) to the mouse"), false);
+                        self.notify("freenapse", &format_message("Applied {n} setting(s) to the mouse", &[("n", format!("{}", n))]), false);
                     }
                 }
                 self.battery = Some(r.battery);
@@ -560,8 +581,12 @@ impl App {
                 let b = r.battery;
                 if !b.wired && !b.charging && b.percent <= low && !self.notified_low {
                     self.notified_low = true;
-                    let name = self.mouse.as_ref().map(|m| m.spec().name.to_string()).unwrap_or_else(|| "Mouse".into());
-                    self.notify("Mouse battery low", &format!("{name} at {}%. Plug it in.", b.percent), true);
+                    let name = self.mouse.as_ref().map(|m| m.spec().name.to_string()).unwrap_or_else(|| tr("Mouse").into());
+                    self.notify(
+                        tr("Mouse battery low"),
+                        &format_message("{name} at {}%. Plug it in.", &[("name", name.to_string()), ("0", format!("{}", b.percent))]),
+                        true,
+                    );
                 }
                 if b.charging || b.percent > low + 5 {
                     self.notified_low = false;
@@ -712,7 +737,7 @@ impl App {
         self.refresh();
         self.check_game();
         if self.config_applied {
-            self.notify("freenapse", "Config file changed: written to the mouse", false);
+            self.notify("freenapse", tr("Config file changed: written to the mouse"), false);
         }
     }
 
@@ -724,7 +749,7 @@ impl App {
         }
         if !self.notified_update {
             self.notified_update = true;
-            self.notify("freenapse update", &format!("Version {v} is available. The tray menu has the link."), false);
+            self.notify(tr("freenapse update"), &format_message("Version {v} is available. The tray menu has the link.", &[("v", v.to_string())]), false);
         }
         self.update_tag = Some(v);
         self.update_tray();
@@ -733,10 +758,12 @@ impl App {
     unsafe fn show_menu(&mut self) {
         let menu = CreatePopupMenu();
         let status = match (self.battery, self.mouse.as_ref()) {
-            (Some(b), _) if b.wired => "Wired, no battery".to_string(),
-            (Some(b), _) => format!("Battery {}%{}", b.percent, if b.charging { " (charging)" } else { "" }),
-            (None, Some(_)) => "Mouse asleep - move it".to_string(),
-            (None, None) => "Mouse not found".to_string(),
+            (Some(b), _) if b.wired => tr("Wired, no battery").to_string(),
+            (Some(b), _) => {
+                format_message("Battery {}%{}", &[("0", format!("{}", b.percent)), ("1", (if b.charging { tr(" (charging)") } else { "" }).to_string())])
+            }
+            (None, Some(_)) => tr("Mouse asleep - move it").to_string(),
+            (None, None) => tr("Mouse not found").to_string(),
         };
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, wide(&status).as_ptr());
         if let Some(e) = &self.last_error {
@@ -745,7 +772,7 @@ impl App {
             }
         }
         if let Some(v) = &self.update_tag {
-            AppendMenuW(menu, MF_STRING, ID_UPDATE, wide(&format!("Update to freenapse {v}...")).as_ptr());
+            AppendMenuW(menu, MF_STRING, ID_UPDATE, wide(&format_message("Update to freenapse {v}...", &[("v", v.to_string())])).as_ptr());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
 
@@ -758,15 +785,15 @@ impl App {
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
         for (i, hz) in self.rates().iter().enumerate() {
             let checked = if Some(*hz) == self.polling { MF_CHECKED } else { 0 };
-            AppendMenuW(menu, MF_STRING | checked, ID_POLL_BASE + i, wide(&format!("{hz} Hz")).as_ptr());
+            AppendMenuW(menu, MF_STRING | checked, ID_POLL_BASE + i, wide(&format_message("{hz} Hz", &[("hz", format!("{}", hz))])).as_ptr());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-        AppendMenuW(menu, MF_STRING, ID_SETTINGS, wide("Settings...").as_ptr());
-        AppendMenuW(menu, MF_STRING, ID_REFRESH, wide("Refresh").as_ptr());
-        AppendMenuW(menu, MF_STRING, ID_APPLY, wide("Re-apply config").as_ptr());
-        AppendMenuW(menu, MF_STRING, ID_OPEN_CONFIG, wide("Open config file").as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_SETTINGS, wide(tr("Settings...")).as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_REFRESH, wide(tr("Refresh")).as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_APPLY, wide(tr("Re-apply config")).as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_OPEN_CONFIG, wide(tr("Open config file")).as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-        AppendMenuW(menu, MF_STRING, ID_QUIT, wide("Quit").as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_QUIT, wide(tr("Quit")).as_ptr());
 
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);

@@ -93,6 +93,14 @@ its own profile.
 
 ## Settings window
 
+In **Settings → Interface language**, choose **English** (the default) or
+**Русский**. The language changes immediately and is saved in `ui.toml`, next
+to the mouse configuration files. Changing it does not write to the mouse or
+switch an active game profile. Game names, paths, typed text, key names and
+configuration keys keep their original values. CLI output and low-level
+driver errors remain in English. See [Localisation](docs/localisation.md) for
+the catalogue and contributor workflow.
+
 Click the tray icon (or run `freenapse ui`, or start `freenapse.exe` a second
 time) and the settings window opens: the same controls as Synapse's mouse
 page in a Steam / Xbox-app style layout (navigation pane with the device
