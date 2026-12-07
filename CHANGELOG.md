@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.5 (2026-12-07)
+
+- The Razer Viper 8KHz (product id 0x0091) is verified over its cable: its
+  owner confirmed the polling rate, DPI, DPI stages and a button assignment
+  (issue 14), so freenapse writes to it without the "Allow writes to this
+  mouse" switch.
+- The Viper 8KHz row gets what the probe showed: no battery, so `status` and
+  `apply` leave out the battery level, idle sleep and the low-battery
+  threshold, and no angle or Dynamic Sensitivity controls.
+- The two buttons on the right flank of the Viper 8KHz can be assigned, as
+  `right-front` and `right-rear` in the config, and are on the drawing in the
+  Customize page opposite the left side buttons. They ship as back and
+  forward; "default" puts that back (issue 15).
+- The Razer Viper V2 Pro is verified over its cable too (product id 0x00A5):
+  its owner confirmed the polling rate, DPI stages and a normal-layer button
+  assignment there (issue 13). A Hypershift-layer write, macros and pairing
+  were not tried.
+
 ## 0.5.4 (2026-11-25)
 
 - The Razer Viper V2 Pro is verified through its bundled receiver (product
