@@ -1328,7 +1328,7 @@ mod tests {
         assert_eq!(&BASILISK_V2_BUTTONS[..7], &BUTTONS[..7], "the art and the config expect the seven clicks first");
         assert_eq!(&BASILISK_V3_BUTTONS[..7], &BUTTONS[..7]);
         // The Viper V2 Pro (issue 6): no assignable wheel, so the five clicks and the DPI button;
-        // verified through its receiver only.
+        // verified through its receiver and over its cable (issue 13).
         assert_eq!(&VIPER_V2_PRO_BUTTONS[..5], &BUTTONS[..5], "the art expects the five clicks first");
         assert!(VIPER_V2_PRO_BUTTONS.iter().all(|b| b.name != "scroll-up" && b.name != "scroll-down"));
         let (cable, receiver) = (DeviceSpec::find(0x00A5).unwrap(), DeviceSpec::find(0x00A6).unwrap());
@@ -1336,6 +1336,16 @@ mod tests {
         for p in [cable, receiver] {
             assert!(!p.supports_acceleration && !p.supports_rotation, "{}", p.name);
             assert_eq!(p.buttons, VIPER_V2_PRO_BUTTONS, "{}", p.name);
+        }
+        // The Viper 8KHz (issue 14): wired only, no battery, no sensor page; the seven clicks first,
+        // then the two right-flank buttons, which ship as back and forward, and the DPI button.
+        let v8k = DeviceSpec::find(0x0091).unwrap();
+        assert!(v8k.verified && !v8k.wireless && !v8k.battery && !v8k.supports_acceleration && !v8k.supports_rotation);
+        assert_eq!((v8k.dpi_max, v8k.polling, v8k.buttons), (20000, PollingStyle::HyperPolling, VIPER_8K_BUTTONS));
+        assert_eq!(&VIPER_8K_BUTTONS[..7], &BUTTONS[..7], "the art and the config expect the seven clicks first");
+        assert_eq!(VIPER_8K_BUTTONS.len(), 10);
+        for (flank, side) in [("right-front", "back"), ("right-rear", "forward")] {
+            assert_eq!(physical_button(flank).unwrap().default, physical_button(side).unwrap().default, "{flank}");
         }
         // The Basilisk V3 (issue 5): listed from a probe, writes confirmed by its owner.
         let v3 = DeviceSpec::find(0x0099).unwrap();
@@ -1387,8 +1397,9 @@ mod tests {
         // The author's Viper V3 Pro (wired and wireless) and Basilisk V2, the Pro Click V2 Vertical (issue 4)
         // the Basilisk V3 (issue 5), the Viper V3 Pro SE, wired and through its receiver (issue 8),
         // the Basilisk V3 Pro over its cable and the Mouse Dock Pro (issue 9),
-        // and the Viper V2 Pro through its receiver (issue 6).
-        assert_eq!(DEVICES.iter().filter(|d| d.verified).count(), 11);
+        // the Viper V2 Pro through its receiver (issue 6) and over its cable (issue 13),
+        // and the Viper 8KHz (issue 14).
+        assert_eq!(DEVICES.iter().filter(|d| d.verified).count(), 12);
     }
 
     #[test]
