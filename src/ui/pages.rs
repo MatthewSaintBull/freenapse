@@ -1728,9 +1728,9 @@ fn extra_shapes(g: &MouseGeom, buttons: &[crate::device::PhysicalButton]) -> Vec
         ("dpi-up", (g.cx - dpi_w / 2, g.top + g.h * 32 / 100, dpi_w, dpi_h)),
         ("dpi-down", (g.cx - dpi_w / 2, g.top + g.h * 37 / 100, dpi_w, dpi_h)),
         ("clutch", (l - 12, g.top + g.h * 62 / 100, 16, g.h * 8 / 100)),
-        // The right flank: two buttons behind the right edge of the body, above the grip.
-        ("right-front", (g.cx + g.w / 2 - 16, g.top + g.h * 44 / 100, 12, g.h * 6 / 100)),
-        ("right-rear", (g.cx + g.w / 2 - 16, g.top + g.h * 53 / 100, 12, g.h * 6 / 100)),
+        // The right flank of a symmetrical mouse: the mirror image of the two left side buttons.
+        ("right-front", (g.cx + g.w / 2 - 6, g.top + g.h * 34 / 100, 16, g.h * 12 / 100)),
+        ("right-rear", (g.cx + g.w / 2 - 6, g.top + g.h * 48 / 100, 16, g.h * 12 / 100)),
     ]
 }
 
@@ -1809,8 +1809,10 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
         let Some(i) = ui.buttons().iter().position(|b| b.name == name) else { continue };
         let rr = RECT { left: dx(ex), top: dy(ey), right: dx(ex + ew), bottom: dy(ey + eh) };
         let (t, b) = hl(i);
-        clip_round(dc, &rr, s(3), || vgradient(dc, &rr, t, b));
-        round(dc, &rr, s(3), None, Some((BG, s(1))));
+        // The right-flank buttons are drawn like the left side buttons they mirror.
+        let (radius, pen) = if name.starts_with("right-") { (4, 2) } else { (3, 1) };
+        clip_round(dc, &rr, s(radius), || vgradient(dc, &rr, t, b));
+        round(dc, &rr, s(radius), None, Some((BG, s(pen))));
     }
 
     // Callout labels with leader lines.
@@ -1834,7 +1836,15 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
     if let Some(i) = scroll_down {
         label(i, "Scroll down", POINT { x: dx(g.cx + 6), y: dy(wheel_y + wheel_h + 10) }, false);
     }
-    label(1, "Right click", POINT { x: dx(rt - 6), y: dy(g.top + g.h * 38 / 100) }, false);
+    // With buttons on the right flank the right click's label moves up, level with the left click's,
+    // and the flank's labels mirror Forward and Back.
+    let flank = ui.buttons().iter().any(|b| b.name == "right-front" || b.name == "right-rear");
+    label(1, "Right click", POINT { x: dx(rt - 6), y: dy(g.top + g.h * if flank { 24 } else { 38 } / 100) }, false);
+    for (name, text_, frac) in [("right-front", "Right front", 40), ("right-rear", "Right rear", 54)] {
+        if let Some(i) = ui.buttons().iter().position(|b| b.name == name) {
+            label(i, text_, POINT { x: dx(rt + 4), y: dy(g.top + g.h * frac / 100) }, false);
+        }
+    }
     let _ = regions;
 }
 
