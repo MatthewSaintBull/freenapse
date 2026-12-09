@@ -254,6 +254,7 @@ pub enum Id {
     DongleLed,
     NotifyPercent,
     PollSeconds,
+    Language,
     Autostart,
     OpenConfig,
     Reimport,
@@ -347,14 +348,23 @@ pub enum Kind {
         color: u32,
         flags: u32,
     },
+    /// Verbatim text rendered without translation (user-provided paths, serials, model names).
+    RawText {
+        text: String,
+        font: FontKind,
+        color: u32,
+        flags: u32,
+    },
     Toggle {
         on: bool,
     },
     /// Segmented control. `xs` are the option spans relative to `rect.left`.
+    /// Options at index `>= raw_from` are drawn verbatim without translation.
     Chips {
         options: Vec<String>,
         selected: Option<usize>,
         xs: Vec<(i32, i32)>,
+        raw_from: usize,
     },
     Slider {
         min: i32,
@@ -385,6 +395,7 @@ pub enum Kind {
         title: String,
         sub: String,
         selected: bool,
+        raw_sub: bool,
     },
     Battery,
     MouseArt {
@@ -1025,6 +1036,7 @@ impl Ui {
         if self.cfg.sensor.rotation != 0 {
             self.rotation_last = self.cfg.sensor.rotation;
         }
+        crate::i18n::set_from_config(&self.cfg.tray.language);
         self.last_good = self.cfg.clone();
         if let Some(e) = self.cfg_error.clone() {
             self.set_status(&format!("Config file error: {e}"), ERR);
@@ -1373,7 +1385,7 @@ impl Ui {
                     SendMessageW(h, WM_SETFONT, self.fonts.body as usize, 1);
                     if wgt.id == Id::GameFilter {
                         // EM_SETCUEBANNER: placeholder text while the box is empty.
-                        SendMessageW(h, 0x1501, 1, wide("Search games").as_ptr() as isize);
+                        SendMessageW(h, 0x1501, 1, wide(&crate::i18n::tr("Search games")).as_ptr() as isize);
                     }
                     let old = SetWindowLongPtrW(h, GWLP_WNDPROC, edit_proc as *const () as usize as isize);
                     if OLD_EDIT_PROC.load(std::sync::atomic::Ordering::Relaxed) == 0 {
@@ -1574,7 +1586,7 @@ impl Ui {
         let online = self.connected && !self.asleep;
         let model = if self.spec.is_placeholder() { "No mouse yet" } else { self.spec.name.trim_start_matches("Razer ").split(" (").next().unwrap_or("Mouse") }
             .to_string();
-        text(dc, &rect(cr.left + s(16), cr.top + s(12), cr.right - cr.left - s(52), s(20)), &model, self.fonts.bold, TEXT, DT_ROW);
+        text_raw(dc, &rect(cr.left + s(16), cr.top + s(12), cr.right - cr.left - s(52), s(20)), &model, self.fonts.bold, TEXT, DT_ROW);
         let (licon, lcol) = match (self.connected, self.asleep, self.wireless) {
             (false, _, _) => (Icon::Warning, DIM),
             (true, true, _) => (Icon::Wifi, WARN),
@@ -1644,6 +1656,7 @@ impl Ui {
             Kind::Card => card(dc, r, s(4)),
             Kind::Line => fill(dc, r, DIVIDER),
             Kind::Text { text: t, font, color, flags } => text(dc, r, t, self.font(*font), *color, *flags),
+            Kind::RawText { text: t, font, color, flags } => text_raw(dc, r, t, self.font(*font), *color, *flags),
             Kind::Link { text: t } => {
                 let color = if pressed {
                     ACCENT_DK
@@ -1671,19 +1684,28 @@ impl Ui {
                 let cx = if *on { r.right - s(4) - s(6) } else { r.left + s(4) + s(6) };
                 circle(dc, cx, r.top + h / 2, kr, Some(if *on { ON_ACCENT } else { MUTED }), None);
             }
-            Kind::Chips { options, selected, xs } => {
+            Kind::Chips { options, selected, xs, raw_from } => {
                 // DESIGN.md 4.9: flat chips, the selected one filled with the accent.
                 let hot_i = if hot { self.chip_at(wgt, self.cursor_x_in(wgt)) } else { None };
                 let h = r.bottom - r.top;
                 for (i, (x0, x1)) in xs.iter().enumerate() {
                     let cr = rect(r.left + x0, r.top, x1 - x0, h);
+                    let raw = i >= *raw_from;
                     if *selected == Some(i) {
                         round(dc, &cr, s(4), Some(if hot_i == Some(i) { ACCENT_HI } else { ACCENT }), None);
-                        text(dc, &cr, &options[i], self.fonts.bold, ON_ACCENT, DT_MID);
+                        if raw {
+                            text_raw(dc, &cr, &options[i], self.fonts.bold, ON_ACCENT, DT_MID);
+                        } else {
+                            text(dc, &cr, &options[i], self.fonts.bold, ON_ACCENT, DT_MID);
+                        }
                     } else {
                         let (bg, fg, border) = if hot_i == Some(i) { (FIELD_HI, TEXT, TRACK) } else { (FIELD, TEXT, LINE) };
                         round(dc, &cr, s(4), Some(bg), Some((border, s(1))));
-                        text(dc, &cr, &options[i], self.fonts.body, fg, DT_MID);
+                        if raw {
+                            text_raw(dc, &cr, &options[i], self.fonts.body, fg, DT_MID);
+                        } else {
+                            text(dc, &cr, &options[i], self.fonts.body, fg, DT_MID);
+                        }
                     }
                 }
             }
@@ -1797,7 +1819,7 @@ impl Ui {
                     DT_ROW,
                 );
             }
-            Kind::Row { title, sub, selected } => {
+            Kind::Row { title, sub, selected, raw_sub } => {
                 // A selectable list row: subtle fill on hover, fill plus the 3 px accent indicator when selected.
                 let radius = s(4);
                 if *selected {
@@ -1807,7 +1829,12 @@ impl Ui {
                     round(dc, r, radius, Some(CARD_HI), None);
                 }
                 text(dc, &rect(r.left + s(14), r.top + s(6), r.right - r.left - s(28), s(20)), title, self.fonts.bold, TEXT, DT_ROW);
-                text(dc, &rect(r.left + s(14), r.top + s(25), r.right - r.left - s(28), s(16)), sub, self.fonts.small, MUTED, DT_ROW);
+                let sub_r = rect(r.left + s(14), r.top + s(25), r.right - r.left - s(28), s(16));
+                if *raw_sub {
+                    text_raw(dc, &sub_r, sub, self.fonts.small, MUTED, DT_ROW);
+                } else {
+                    text(dc, &sub_r, sub, self.fonts.small, MUTED, DT_ROW);
+                }
             }
             Kind::Battery => self.draw_big_battery(dc, r),
             Kind::MouseArt { highlight, regions } => pages::draw_mouse(self, dc, r, *highlight, regions),
@@ -1914,7 +1941,7 @@ impl Ui {
                                 .take(2)
                                 .collect::<String>()
                                 .to_uppercase();
-                            text(dc, &rect(r.left, r.top + h * 36 / 100 - s(24), w, s(48)), &initials, self.fonts.big, mix(WHITE, top, 0.85), DT_MID);
+                            text_raw(dc, &rect(r.left, r.top + h * 36 / 100 - s(24), w, s(48)), &initials, self.fonts.big, mix(WHITE, top, 0.85), DT_MID);
                         }
                     }
                 }
@@ -1923,7 +1950,7 @@ impl Ui {
             let fade = h * 46 / 100;
             alpha_vgradient(dc, &rect(r.left, r.bottom - fade, w, fade), BLACK, 0, 215);
             let sub_h = if sub.is_empty() { 0 } else { s(16) };
-            text(dc, &rect(r.left + s(10), r.bottom - s(26) - sub_h, w - s(20), s(20)), title, self.fonts.bold, TEXT, DT_ROW);
+            text_raw(dc, &rect(r.left + s(10), r.bottom - s(26) - sub_h, w - s(20), s(20)), title, self.fonts.bold, TEXT, DT_ROW);
             if sub_h > 0 {
                 text(dc, &rect(r.left + s(10), r.bottom - s(24), w - s(20), s(16)), sub, self.fonts.small, MUTED, DT_ROW);
             }
@@ -3031,8 +3058,8 @@ impl Ui {
                     );
                     let answer = MessageBoxW(
                         self.hwnd,
-                        wide(&text).as_ptr(),
-                        wide("Allow writes to an unverified mouse").as_ptr(),
+                        wide(&crate::i18n::tr(&text)).as_ptr(),
+                        wide(&crate::i18n::tr("Allow writes to an unverified mouse")).as_ptr(),
                         MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2,
                     );
                     if answer != IDOK {
@@ -3158,6 +3185,20 @@ impl Ui {
             Id::PollSeconds => {
                 self.cfg.tray.poll_seconds = v.clamp(10, 600) as u32;
                 Write::None
+            }
+            Id::Language => {
+                let lang = crate::i18n::Language::from_index(v.max(0) as usize);
+                self.cfg.tray.language = lang.code().to_string();
+                crate::i18n::set(lang);
+                for e in &self.edits {
+                    if e.id == Id::GameFilter {
+                        SendMessageW(e.hwnd, 0x1501, 1, wide(&crate::i18n::tr("Search games")).as_ptr() as isize);
+                    }
+                }
+                self.commit(Write::None);
+                self.layout();
+                InvalidateRect(self.hwnd, ptr::null(), 0);
+                return;
             }
             Id::Autostart => {
                 match autostart::set(v == 1) {

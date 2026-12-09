@@ -81,6 +81,15 @@ executable, takes that section as the release notes and attaches the
 executable and its checksum; freenapse.app shows the same notes on its
 changelog page. A tag without a changelog section fails the release job.
 
+## Translations
+
+Interface translations live in `locales/` (TOML dictionaries keyed by the
+English UI string) and are community-maintained on a best-effort basis. When the
+English UI text changes, any missing or outdated entry falls back to English
+automatically. Pull requests fixing, updating or adding a dictionary under
+`locales/` are welcome; keep translations original (no text copied from Razer
+Synapse).
+
 ## Pull requests
 
 * One change per pull request, with the `FEATURES.md` / `ROADMAP.md` rows it

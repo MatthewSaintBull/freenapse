@@ -300,7 +300,7 @@ impl Icon {
 /// Draw an icon glyph centred on (cx, cy).
 pub unsafe fn icon(dc: HDC, font: HFONT, cx: i32, cy: i32, ic: Icon, color: u32) {
     let s = String::from_utf16_lossy(&[ic.glyph()]);
-    text(dc, &rect(cx - 40, cy - 40, 80, 80), &s, font, color, DT_MID);
+    text_raw(dc, &rect(cx - 40, cy - 40, 80, 80), &s, font, color, DT_MID);
 }
 
 pub unsafe fn fill(dc: HDC, r: &RECT, color: u32) {
@@ -374,7 +374,8 @@ pub unsafe fn polygon(dc: HDC, pts: &[POINT], fill: Option<u32>, border: Option<
     });
 }
 
-pub unsafe fn text(dc: HDC, r: &RECT, s: &str, font: HFONT, color: u32, flags: u32) {
+/// Draw `s` verbatim without translation (for user-provided names, paths and model names).
+pub unsafe fn text_raw(dc: HDC, r: &RECT, s: &str, font: HFONT, color: u32, flags: u32) {
     let w = wide(s);
     let of = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT as i32);
@@ -384,13 +385,24 @@ pub unsafe fn text(dc: HDC, r: &RECT, s: &str, font: HFONT, color: u32, flags: u
     SelectObject(dc, of);
 }
 
-pub unsafe fn text_width(dc: HDC, font: HFONT, s: &str) -> i32 {
+pub unsafe fn text(dc: HDC, r: &RECT, s: &str, font: HFONT, color: u32, flags: u32) {
+    let s = crate::i18n::tr(s);
+    text_raw(dc, r, &s, font, color, flags);
+}
+
+/// Measure `s` verbatim without translation.
+pub unsafe fn text_width_raw(dc: HDC, font: HFONT, s: &str) -> i32 {
     let w: Vec<u16> = s.encode_utf16().collect();
     let of = SelectObject(dc, font);
     let mut sz = SIZE { cx: 0, cy: 0 };
     GetTextExtentPoint32W(dc, w.as_ptr(), w.len() as i32, &mut sz);
     SelectObject(dc, of);
     sz.cx
+}
+
+pub unsafe fn text_width(dc: HDC, font: HFONT, s: &str) -> i32 {
+    let s = crate::i18n::tr(s);
+    text_width_raw(dc, font, &s)
 }
 
 // ----------------------------------------------------------------------

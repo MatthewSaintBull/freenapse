@@ -74,6 +74,10 @@ impl Form {
         (unsafe { text_width(self.dc, font, t) } as f32 / self.scale).ceil() as i32
     }
 
+    fn measure_raw(&self, font: windows_sys::Win32::Graphics::Gdi::HFONT, t: &str) -> i32 {
+        (unsafe { text_width_raw(self.dc, font, t) } as f32 / self.scale).ceil() as i32
+    }
+
     fn push(&mut self, id: Id, x: i32, y: i32, w: i32, h: i32, kind: Kind) -> usize {
         self.widgets.push(Widget { id, rect: rect(self.s(x), self.s(y), self.s(w), self.s(h)), kind, fixed: false });
         self.widgets.len() - 1
@@ -209,6 +213,14 @@ impl Form {
         self.y += 36;
     }
 
+    /// Info row whose value is rendered verbatim without translation (paths, serials, etc.).
+    pub fn info_raw(&mut self, title: &str, value: &str) {
+        self.push(Id::None, self.x + PAD, self.y, LABEL_W - 10, 36, Kind::Text { text: title.to_string(), font: FontKind::Body, color: MUTED, flags: DT_ROW });
+        self.push(Id::None, self.cx(), self.y, self.cw(), 36, Kind::RawText { text: value.to_string(), font: FontKind::Body, color: TEXT, flags: DT_ROW });
+        self.divider(self.y + 35);
+        self.y += 36;
+    }
+
     /// An info row whose value starts with a clickable address; `rest` follows it as plain text.
     pub fn link(&mut self, title: &str, shown: &str, url: &'static str, rest: &str) {
         self.push(Id::None, self.x + PAD, self.y, LABEL_W - 10, 36, Kind::Text { text: title.to_string(), font: FontKind::Body, color: MUTED, flags: DT_ROW });
@@ -229,11 +241,11 @@ impl Form {
     }
 
     /// Chip spans for `options`, relative to the group's left edge; returns the spans and the total width.
-    fn chip_spans(&self, options: &[String]) -> (Vec<(i32, i32)>, i32) {
+    fn chip_spans(&self, options: &[String], raw_from: usize) -> (Vec<(i32, i32)>, i32) {
         let mut xs = Vec::new();
         let mut x = 0;
-        for o in options {
-            let w = self.measure(self.body, o) + 24;
+        for (i, o) in options.iter().enumerate() {
+            let w = if i >= raw_from { self.measure_raw(self.body, o) } else { self.measure(self.body, o) } + 24;
             xs.push((self.s(x), self.s(x + w)));
             x += w + 8;
         }
@@ -243,14 +255,19 @@ impl Form {
     /// Chips right-aligned in a settings row.
     pub fn chips(&mut self, title: &str, sub: &str, options: &[String], selected: Option<usize>, id: Id) {
         let h = self.label(title, sub);
-        let (xs, total) = self.chip_spans(options);
+        let (xs, total) = self.chip_spans(options, usize::MAX);
         let w = total.min(self.cw());
-        self.push(id, self.right() - w, self.y + (h - CHIP_H) / 2, w, CHIP_H, Kind::Chips { options: options.to_vec(), selected, xs });
+        self.push(id, self.right() - w, self.y + (h - CHIP_H) / 2, w, CHIP_H, Kind::Chips { options: options.to_vec(), selected, xs, raw_from: usize::MAX });
         self.y += h;
     }
 
     /// Chips spanning the whole card width, with the title on its own line (for long option lists).
     pub fn chips_wide(&mut self, title: &str, options: &[String], selected: Option<usize>, id: Id) {
+        self.chips_wide_raw(title, options, selected, id, usize::MAX);
+    }
+
+    /// Like [`Self::chips_wide`], but options at index `>= raw_from` bypass translation.
+    pub fn chips_wide_raw(&mut self, title: &str, options: &[String], selected: Option<usize>, id: Id, raw_from: usize) {
         if !title.is_empty() {
             self.push(
                 Id::None,
@@ -262,8 +279,8 @@ impl Form {
             );
             self.y += 28;
         }
-        let (xs, _) = self.chip_spans(options);
-        self.push(id, self.x + PAD, self.y, self.w - 2 * PAD, CHIP_H, Kind::Chips { options: options.to_vec(), selected, xs });
+        let (xs, _) = self.chip_spans(options, raw_from);
+        self.push(id, self.x + PAD, self.y, self.w - 2 * PAD, CHIP_H, Kind::Chips { options: options.to_vec(), selected, xs, raw_from });
         self.y += CHIP_H + 12;
     }
 
@@ -809,7 +826,7 @@ fn game_settings(ui: &Ui, f: &mut Form, g: &crate::config::GameConfig, rates: &[
         if g.dir.is_empty() { "Executable name, e.g. cs2.exe. Press Enter to save" } else { "Optional: every program in the game's folder already counts" };
     f.edit("Program", exe_sub, &g.exe, false, Id::GameExe);
     if !g.dir.is_empty() {
-        f.info("Folder", &g.dir);
+        f.info_raw("Folder", &g.dir);
     }
     let n = g.buttons.len();
     f.info(
@@ -1155,7 +1172,7 @@ fn customize(ui: &Ui, f: &mut Form) {
         Layer::Hypershift => 1,
         Layer::Game(i) => 2 + i.min(cfg.games.len().saturating_sub(1)),
     };
-    f.chips_wide("Layer", &layers, Some(layer_sel), Id::Layer);
+    f.chips_wide_raw("Layer", &layers, Some(layer_sel), Id::Layer, 2);
     f.gap(2);
 
     // Left: list of the physical buttons. Right: the mouse with clickable areas.
@@ -1180,7 +1197,14 @@ fn customize(ui: &Ui, f: &mut Form) {
         if inherited {
             sub.push_str(" · from Normal");
         }
-        f.push(Id::SelectButton(i), f.x + PAD, f.y, list_w, row_h - 4, Kind::Row { title: pretty_button(name), sub, selected: ui.sel().name == name });
+        f.push(
+            Id::SelectButton(i),
+            f.x + PAD,
+            f.y,
+            list_w,
+            row_h - 4,
+            Kind::Row { title: pretty_button(name), sub, selected: ui.sel().name == name, raw_sub: false },
+        );
         f.y += row_h;
     }
     let art_h = (row_h * buttons.len() as i32 - 4).min(row_h * 7 - 4);
@@ -1243,7 +1267,7 @@ fn customize(ui: &Ui, f: &mut Form) {
             let bound = spec.and_then(|s| parse_button(s).ok().flatten()).and_then(|f| f.macro_binding());
             let names: Vec<String> = cfg.macros.iter().map(|m| m.name.clone()).collect();
             let sel = bound.and_then(|(id, _)| cfg.macros.iter().position(|m| m.id == id));
-            f.chips_wide("Macro", &names, sel, Id::Option(0));
+            f.chips_wide_raw("Macro", &names, sel, Id::Option(0), 0);
             let play = bound.map(|(_, p)| p).unwrap_or(Playback::Times(1));
             f.chips_wide("Playback", &PLAYBACKS.map(String::from), Some(playback_index(play)), Id::MacroPlay);
             if let Playback::Times(n) = play {
@@ -1300,7 +1324,8 @@ fn macros_section(ui: &Ui, f: &mut Form) {
             sub.truncate(67);
             sub.push_str("...");
         }
-        if sub.is_empty() {
+        let empty = sub.is_empty();
+        if empty {
             sub = "empty".into();
         }
         f.push(
@@ -1309,7 +1334,7 @@ fn macros_section(ui: &Ui, f: &mut Form) {
             f.y,
             f.w - 2 * PAD,
             44,
-            Kind::Row { title: format!("{}  ·  id {}  ·  {} bytes", m.name, m.id, bytes), sub, selected: ui.sel_macro == Some(i) },
+            Kind::Row { title: format!("{}  ·  id {}  ·  {} bytes", m.name, m.id, bytes), sub, selected: ui.sel_macro == Some(i), raw_sub: !empty },
         );
         f.y += 48;
     }
@@ -1343,6 +1368,8 @@ fn turbo_controls(f: &mut Form, rate: Option<u8>) {
 fn app(ui: &Ui, f: &mut Form) {
     let cfg = &ui.cfg;
     f.section_icon("Tray app", Some(Icon::Program));
+    let langs = ["English", "简体中文"].map(String::from);
+    f.chips("Language", "Interface language", &langs, Some(crate::i18n::Language::from_code(&cfg.tray.language) as usize), Id::Language);
     f.toggle("Start at login", "Run the tray app (battery icon, in-game polling) when you sign in", ui.autostart, Id::Autostart);
     f.slider(
         "Battery refresh",
@@ -1426,8 +1453,8 @@ fn app(ui: &Ui, f: &mut Form) {
     if ui.wireless {
         f.info("Dongle firmware", &ui.dongle_fw.map(|(a, b)| format!("{a}.{b}")).unwrap_or_else(|| "-".into()));
     }
-    f.info("Serial", ui.serial.as_deref().unwrap_or("-"));
-    f.info("Config file", &crate::config_path().to_string_lossy());
+    f.info_raw("Serial", ui.serial.as_deref().unwrap_or("-"));
+    f.info_raw("Config file", &crate::config_path().to_string_lossy());
     f.info(
         "State",
         if ui.pending {
