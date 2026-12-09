@@ -89,6 +89,7 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 fn copy_wide(dst: &mut [u16], s: &str) {
+    let s = crate::i18n::tr(s);
     let w: Vec<u16> = s.encode_utf16().take(dst.len() - 1).collect();
     dst[..w.len()].copy_from_slice(&w);
     dst[w.len()] = 0;
@@ -134,6 +135,7 @@ pub fn run(open_settings: bool) {
                 Err(e) => (Config::default(), Some(e)),
             }
         };
+        crate::i18n::set_from_config(&config.tray.language);
 
         load_soft_macros(&config);
         install_hook();
@@ -307,6 +309,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     // The settings window saved the config file (and wrote the mouse when wparam == 1).
                     match Config::load(&config_path()) {
                         Ok(c) => {
+                            crate::i18n::set_from_config(&c.tray.language);
                             (*app).config = c;
                             (*app).config_error = None;
                         }
@@ -669,6 +672,7 @@ impl App {
                 Err(e) => (Config::default(), Some(e)),
             }
         };
+        crate::i18n::set_from_config(&config.tray.language);
         self.config = config;
         self.config_error = err;
         load_soft_macros(&self.config);
@@ -695,6 +699,7 @@ impl App {
                 if c == self.config {
                     return;
                 }
+                crate::i18n::set_from_config(&c.tray.language);
                 self.config = c;
                 self.config_error = None;
             }
@@ -732,20 +737,21 @@ impl App {
 
     unsafe fn show_menu(&mut self) {
         let menu = CreatePopupMenu();
+        let trw = |s: &str| wide(&crate::i18n::tr(s));
         let status = match (self.battery, self.mouse.as_ref()) {
             (Some(b), _) if b.wired => "Wired, no battery".to_string(),
             (Some(b), _) => format!("Battery {}%{}", b.percent, if b.charging { " (charging)" } else { "" }),
             (None, Some(_)) => "Mouse asleep - move it".to_string(),
             (None, None) => "Mouse not found".to_string(),
         };
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, wide(&status).as_ptr());
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, trw(&status).as_ptr());
         if let Some(e) = &self.last_error {
             if self.battery.is_none() {
-                AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, wide(e).as_ptr());
+                AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, trw(e).as_ptr());
             }
         }
         if let Some(v) = &self.update_tag {
-            AppendMenuW(menu, MF_STRING, ID_UPDATE, wide(&format!("Update to freenapse {v}...")).as_ptr());
+            AppendMenuW(menu, MF_STRING, ID_UPDATE, trw(&format!("Update to freenapse {v}...")).as_ptr());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
 
@@ -753,20 +759,20 @@ impl App {
         let active = self.stages.as_ref().map(|s| s.active).unwrap_or(self.config.dpi.active);
         for (i, (x, _)) in stages.iter().enumerate() {
             let checked = if i + 1 == active as usize { MF_CHECKED } else { 0 };
-            AppendMenuW(menu, MF_STRING | checked, ID_STAGE_BASE + i, wide(&format!("DPI {x}")).as_ptr());
+            AppendMenuW(menu, MF_STRING | checked, ID_STAGE_BASE + i, trw(&format!("DPI {x}")).as_ptr());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
         for (i, hz) in self.rates().iter().enumerate() {
             let checked = if Some(*hz) == self.polling { MF_CHECKED } else { 0 };
-            AppendMenuW(menu, MF_STRING | checked, ID_POLL_BASE + i, wide(&format!("{hz} Hz")).as_ptr());
+            AppendMenuW(menu, MF_STRING | checked, ID_POLL_BASE + i, trw(&format!("{hz} Hz")).as_ptr());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-        AppendMenuW(menu, MF_STRING, ID_SETTINGS, wide("Settings...").as_ptr());
-        AppendMenuW(menu, MF_STRING, ID_REFRESH, wide("Refresh").as_ptr());
-        AppendMenuW(menu, MF_STRING, ID_APPLY, wide("Re-apply config").as_ptr());
-        AppendMenuW(menu, MF_STRING, ID_OPEN_CONFIG, wide("Open config file").as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_SETTINGS, trw("Settings...").as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_REFRESH, trw("Refresh").as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_APPLY, trw("Re-apply config").as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_OPEN_CONFIG, trw("Open config file").as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-        AppendMenuW(menu, MF_STRING, ID_QUIT, wide("Quit").as_ptr());
+        AppendMenuW(menu, MF_STRING, ID_QUIT, trw("Quit").as_ptr());
 
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
@@ -793,6 +799,7 @@ impl App {
             ID_APPLY => {
                 match Config::load_or_create(&config_path()) {
                     Ok(c) => {
+                        crate::i18n::set_from_config(&c.tray.language);
                         self.config = c;
                         self.config_error = None;
                     }

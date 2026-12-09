@@ -254,6 +254,7 @@ pub enum Id {
     DongleLed,
     NotifyPercent,
     PollSeconds,
+    Language,
     Autostart,
     OpenConfig,
     Reimport,
@@ -1025,6 +1026,7 @@ impl Ui {
         if self.cfg.sensor.rotation != 0 {
             self.rotation_last = self.cfg.sensor.rotation;
         }
+        crate::i18n::set_from_config(&self.cfg.tray.language);
         self.last_good = self.cfg.clone();
         if let Some(e) = self.cfg_error.clone() {
             self.set_status(&format!("Config file error: {e}"), ERR);
@@ -1373,7 +1375,7 @@ impl Ui {
                     SendMessageW(h, WM_SETFONT, self.fonts.body as usize, 1);
                     if wgt.id == Id::GameFilter {
                         // EM_SETCUEBANNER: placeholder text while the box is empty.
-                        SendMessageW(h, 0x1501, 1, wide("Search games").as_ptr() as isize);
+                        SendMessageW(h, 0x1501, 1, wide(&crate::i18n::tr("Search games")).as_ptr() as isize);
                     }
                     let old = SetWindowLongPtrW(h, GWLP_WNDPROC, edit_proc as *const () as usize as isize);
                     if OLD_EDIT_PROC.load(std::sync::atomic::Ordering::Relaxed) == 0 {
@@ -3031,8 +3033,8 @@ impl Ui {
                     );
                     let answer = MessageBoxW(
                         self.hwnd,
-                        wide(&text).as_ptr(),
-                        wide("Allow writes to an unverified mouse").as_ptr(),
+                        wide(&crate::i18n::tr(&text)).as_ptr(),
+                        wide(&crate::i18n::tr("Allow writes to an unverified mouse")).as_ptr(),
                         MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2,
                     );
                     if answer != IDOK {
@@ -3158,6 +3160,20 @@ impl Ui {
             Id::PollSeconds => {
                 self.cfg.tray.poll_seconds = v.clamp(10, 600) as u32;
                 Write::None
+            }
+            Id::Language => {
+                let lang = crate::i18n::Language::from_index(v.max(0) as usize);
+                self.cfg.tray.language = lang.code().to_string();
+                crate::i18n::set(lang);
+                for e in &self.edits {
+                    if e.id == Id::GameFilter {
+                        SendMessageW(e.hwnd, 0x1501, 1, wide(&crate::i18n::tr("Search games")).as_ptr() as isize);
+                    }
+                }
+                self.commit(Write::None);
+                self.layout();
+                InvalidateRect(self.hwnd, ptr::null(), 0);
+                return;
             }
             Id::Autostart => {
                 match autostart::set(v == 1) {

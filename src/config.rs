@@ -105,6 +105,8 @@ notify_percent = 15
 # Once a day, ask GitHub whether a newer release exists and say so in the tray menu. This is the
 # only network request freenapse makes (one GET to api.github.com, nothing about you in it).
 check_updates = true
+# Interface language: "auto" (follow Windows), "en" or "zh-CN".
+language = "auto"
 
 # Lighting, for mice with LEDs (the Basilisk V2: logo and wheel). Zones left out keep their effect.
 # Effects: "off", "spectrum", "static:#rrggbb", "breathing:#rrggbb", "breathing:random".
@@ -410,6 +412,8 @@ pub struct TrayConfig {
     pub notify_percent: u8,
     /// Ask GitHub once a day whether a newer release exists (the only network request).
     pub check_updates: bool,
+    /// Interface language: "auto", "en" or "zh-CN".
+    pub language: String,
 }
 
 impl Default for DpiConfig {
@@ -455,7 +459,7 @@ impl Default for DongleConfig {
 }
 impl Default for TrayConfig {
     fn default() -> Self {
-        TrayConfig { poll_seconds: 60, notify_percent: 15, check_updates: true }
+        TrayConfig { poll_seconds: 60, notify_percent: 15, check_updates: true, language: "auto".into() }
     }
 }
 
@@ -793,6 +797,7 @@ impl Config {
             ("[profile]", "active", self.profile.active.to_string()),
             ("[tray]", "poll_seconds", self.tray.poll_seconds.to_string()),
             ("[tray]", "notify_percent", self.tray.notify_percent.to_string()),
+            ("[tray]", "language", format!("{:?}", self.tray.language)),
         ];
         let mut out = String::new();
         let mut section = String::new();

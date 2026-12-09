@@ -19,6 +19,7 @@ pub mod config;
 pub mod device;
 pub mod diag;
 pub mod hid;
+pub mod i18n;
 pub mod library;
 pub mod lighting;
 pub mod macros;

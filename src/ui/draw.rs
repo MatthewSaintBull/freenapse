@@ -375,7 +375,8 @@ pub unsafe fn polygon(dc: HDC, pts: &[POINT], fill: Option<u32>, border: Option<
 }
 
 pub unsafe fn text(dc: HDC, r: &RECT, s: &str, font: HFONT, color: u32, flags: u32) {
-    let w = wide(s);
+    let s = crate::i18n::tr(s);
+    let w = wide(&s);
     let of = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT as i32);
     SetTextColor(dc, color);
@@ -385,6 +386,7 @@ pub unsafe fn text(dc: HDC, r: &RECT, s: &str, font: HFONT, color: u32, flags: u
 }
 
 pub unsafe fn text_width(dc: HDC, font: HFONT, s: &str) -> i32 {
+    let s = crate::i18n::tr(s);
     let w: Vec<u16> = s.encode_utf16().collect();
     let of = SelectObject(dc, font);
     let mut sz = SIZE { cx: 0, cy: 0 };

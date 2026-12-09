@@ -1343,6 +1343,8 @@ fn turbo_controls(f: &mut Form, rate: Option<u8>) {
 fn app(ui: &Ui, f: &mut Form) {
     let cfg = &ui.cfg;
     f.section_icon("Tray app", Some(Icon::Program));
+    let langs = ["Auto", "English", "简体中文"].map(String::from);
+    f.chips("Language", "Interface language (Auto follows Windows)", &langs, Some(crate::i18n::Language::from_code(&cfg.tray.language) as usize), Id::Language);
     f.toggle("Start at login", "Run the tray app (battery icon, in-game polling) when you sign in", ui.autostart, Id::Autostart);
     f.slider(
         "Battery refresh",
