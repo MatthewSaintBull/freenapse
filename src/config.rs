@@ -105,8 +105,8 @@ notify_percent = 15
 # Once a day, ask GitHub whether a newer release exists and say so in the tray menu. This is the
 # only network request freenapse makes (one GET to api.github.com, nothing about you in it).
 check_updates = true
-# Interface language: "auto" (follow Windows), "en" or "zh-CN".
-language = "auto"
+# Interface language: "en" (default) or "zh-CN".
+language = "en"
 
 # Lighting, for mice with LEDs (the Basilisk V2: logo and wheel). Zones left out keep their effect.
 # Effects: "off", "spectrum", "static:#rrggbb", "breathing:#rrggbb", "breathing:random".
@@ -412,7 +412,7 @@ pub struct TrayConfig {
     pub notify_percent: u8,
     /// Ask GitHub once a day whether a newer release exists (the only network request).
     pub check_updates: bool,
-    /// Interface language: "auto", "en" or "zh-CN".
+    /// Interface language: "en" (default) or "zh-CN".
     pub language: String,
 }
 
@@ -459,7 +459,7 @@ impl Default for DongleConfig {
 }
 impl Default for TrayConfig {
     fn default() -> Self {
-        TrayConfig { poll_seconds: 60, notify_percent: 15, check_updates: true, language: "auto".into() }
+        TrayConfig { poll_seconds: 60, notify_percent: 15, check_updates: true, language: "en".into() }
     }
 }
 

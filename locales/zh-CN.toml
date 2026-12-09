@@ -265,8 +265,7 @@
 # Settings (App) page
 "Tray app" = "托盘程序"
 "Language" = "语言"
-"Interface language (Auto follows Windows)" = "界面显示语言（自动模式跟随 Windows 系统语言）"
-"Auto" = "自动"
+"Interface language" = "界面语言"
 "Start at login" = "开机自启"
 "Run the tray app (battery icon, in-game polling) when you sign in" = "登录 Windows 时自动运行托盘程序（电量图标、游戏内轮询率）"
 "Battery refresh" = "电量刷新间隔"

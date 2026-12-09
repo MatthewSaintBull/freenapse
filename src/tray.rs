@@ -747,7 +747,7 @@ impl App {
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, trw(&status).as_ptr());
         if let Some(e) = &self.last_error {
             if self.battery.is_none() {
-                AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, trw(e).as_ptr());
+                AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, wide(e).as_ptr());
             }
         }
         if let Some(v) = &self.update_tag {

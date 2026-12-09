@@ -15,19 +15,16 @@ const ZH_CN_TOML: &str = include_str!("../locales/zh-CN.toml");
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[repr(u8)]
 pub enum Language {
-    /// Follow the Windows UI language (Chinese -> Simplified Chinese, otherwise English).
     #[default]
-    Auto = 0,
-    En = 1,
-    ZhCn = 2,
+    En = 0,
+    ZhCn = 1,
 }
 
 impl Language {
-    pub const ALL: [Language; 3] = [Language::Auto, Language::En, Language::ZhCn];
+    pub const ALL: [Language; 2] = [Language::En, Language::ZhCn];
 
     pub fn code(self) -> &'static str {
         match self {
-            Language::Auto => "auto",
             Language::En => "en",
             Language::ZhCn => "zh-CN",
         }
@@ -35,43 +32,35 @@ impl Language {
 
     pub fn from_code(s: &str) -> Language {
         match s.trim().to_ascii_lowercase().as_str() {
-            "en" | "en-us" | "en-gb" | "english" => Language::En,
             "zh" | "zh-cn" | "zh_cn" | "zh-hans" | "chinese" => Language::ZhCn,
-            _ => Language::Auto,
+            _ => Language::En,
         }
     }
 
     pub fn is_valid_code(s: &str) -> bool {
-        matches!(s.trim().to_ascii_lowercase().as_str(), "" | "auto" | "en" | "zh-cn" | "zh")
+        matches!(s.trim().to_ascii_lowercase().as_str(), "" | "en" | "zh-cn" | "zh")
     }
 
     pub fn from_index(i: usize) -> Language {
-        Self::ALL.get(i).copied().unwrap_or(Language::Auto)
+        Self::ALL.get(i).copied().unwrap_or(Language::En)
     }
 
     fn from_u8(v: u8) -> Language {
         match v {
-            1 => Language::En,
-            2 => Language::ZhCn,
-            _ => Language::Auto,
+            1 => Language::ZhCn,
+            _ => Language::En,
         }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Effective {
-    En,
-    ZhCn,
-}
-
-static CURRENT: AtomicU8 = AtomicU8::new(Language::Auto as u8);
+static CURRENT: AtomicU8 = AtomicU8::new(Language::En as u8);
 
 /// Set the active language preference.
 pub fn set(lang: Language) {
     CURRENT.store(lang as u8, Ordering::Relaxed);
 }
 
-/// Set the active language preference from a config value (`"auto"`, `"en"`, `"zh-CN"`).
+/// Set the active language preference from a config value (`"en"`, `"zh-CN"`).
 pub fn set_from_config(code: &str) {
     set(Language::from_code(code));
 }
@@ -79,36 +68,6 @@ pub fn set_from_config(code: &str) {
 /// The currently configured language preference.
 pub fn current() -> Language {
     Language::from_u8(CURRENT.load(Ordering::Relaxed))
-}
-
-fn system_is_chinese() -> bool {
-    #[cfg(windows)]
-    {
-        unsafe extern "system" {
-            fn GetUserDefaultUILanguage() -> u16;
-        }
-        // Primary language ID 0x04 is LANG_CHINESE.
-        let lang_id = unsafe { GetUserDefaultUILanguage() };
-        (lang_id & 0x03ff) == 0x04
-    }
-    #[cfg(not(windows))]
-    {
-        false
-    }
-}
-
-fn effective() -> Effective {
-    match current() {
-        Language::En => Effective::En,
-        Language::ZhCn => Effective::ZhCn,
-        Language::Auto => {
-            if system_is_chinese() {
-                Effective::ZhCn
-            } else {
-                Effective::En
-            }
-        }
-    }
 }
 
 #[derive(Deserialize)]
@@ -123,7 +82,7 @@ fn zh_dict() -> &'static HashMap<String, String> {
 
 /// Translate `s` into the active language. In English mode this is a zero-cost borrow.
 pub fn tr(s: &str) -> Cow<'_, str> {
-    if s.is_empty() || effective() == Effective::En {
+    if s.is_empty() || current() == Language::En {
         return Cow::Borrowed(s);
     }
     tr_zh(s)
@@ -132,6 +91,10 @@ pub fn tr(s: &str) -> Cow<'_, str> {
 fn tr_zh(s: &str) -> Cow<'_, str> {
     if let Some(hit) = zh_dict().get(s) {
         return Cow::Borrowed(hit.as_str());
+    }
+    // User-supplied text payloads may contain newlines; keep them verbatim.
+    if let Some(t) = s.strip_prefix("Text: ") {
+        return Cow::Owned(format!("文本：{t}"));
     }
     // Multi-line strings (e.g. tray tooltips) translate line by line unless matched above.
     if s.contains('\n') {
@@ -208,11 +171,13 @@ fn tr_dynamic_zh(s: &str) -> Option<String> {
 
     // Stage row titles: "Stage 1", "Stage 1 (800)", "Stage 1  ·  X  ·  Active", "Sensitivity  ·  X".
     if let Some(rest) = s.strip_prefix("Stage ") {
-        if let Some((num, tail)) = rest.split_once("  \u{b7}  ") {
-            let tail = tail.replace("Active", "当前");
-            return Some(format!("档位 {num}  \u{b7}  {tail}"));
+        if rest.as_bytes().first().is_some_and(|b| b.is_ascii_digit()) {
+            if let Some((num, tail)) = rest.split_once("  \u{b7}  ") {
+                let tail = tail.replace("Active", "当前");
+                return Some(format!("档位 {num}  \u{b7}  {tail}"));
+            }
+            return Some(format!("档位 {rest}"));
         }
-        return Some(format!("档位 {rest}"));
     }
     if let Some(rest) = s.strip_prefix("Sensitivity  \u{b7}  ") {
         return Some(format!("灵敏度  \u{b7}  {rest}"));
@@ -351,7 +316,7 @@ fn tr_dynamic_zh(s: &str) -> Option<String> {
 
     // Customize page: button assignment header & specs.
     if let Some(rest) = s.strip_prefix("Assign ") {
-        if let Some((btn, layer)) = rest.rsplit_once(" (") {
+        if let Some((btn, layer)) = rest.split_once(" (") {
             if let Some(layer_name) = layer.strip_suffix(')') {
                 return Some(format!("分配：{} ({layer_name})", tr_zh_single(btn)));
             }
@@ -530,12 +495,13 @@ mod tests {
 
     #[test]
     fn language_codes_round_trip() {
+        assert_eq!(Language::default(), Language::En);
         for lang in Language::ALL {
             assert_eq!(Language::from_code(lang.code()), lang);
             assert!(Language::is_valid_code(lang.code()));
         }
         assert_eq!(Language::from_code("zh"), Language::ZhCn);
-        assert_eq!(Language::from_code("unknown"), Language::Auto);
+        assert_eq!(Language::from_code("unknown"), Language::En);
     }
 
     #[test]
@@ -546,13 +512,29 @@ mod tests {
         assert_eq!(tr_zh("Battery 85% (charging)"), "电量 85%（充电中）");
         assert_eq!(tr_zh("Battery 42%"), "电量 42%");
         assert_eq!(tr_zh("Stage 2  \u{b7}  Active"), "档位 2  \u{b7}  当前");
+        assert_eq!(tr_zh("Stage 1 (800)"), "档位 1 (800)");
         assert_eq!(tr_zh("Left click (default)"), "左键（默认）");
         assert_eq!(tr_zh("Left click \u{b7} turbo 10/s"), "左键 \u{b7} 连发 10 次/秒");
         assert_eq!(tr_zh("5 minutes"), "5 分钟");
         assert_eq!(tr_zh("Found 12 installed games"), "已发现 12 款安装的游戏");
         assert_eq!(tr_zh("Update to freenapse 0.6.0..."), "更新至 freenapse 0.6.0...");
         assert_eq!(tr_zh("freenapse 0.5.5\nBattery 80%\nDPI 1600\n1000 Hz"), "freenapse 0.5.5\n电量 80%\nDPI 1600\n1000 Hz");
-        // Unknown strings (e.g. user game titles) stay untouched.
+    }
+
+    #[test]
+    fn user_provided_names_are_preserved() {
+        // Non-numeric "Stage ..." strings (e.g. a game titled "Stage Fright") do not hit the stage rule.
+        assert_eq!(tr_zh("Stage Fright"), "Stage Fright");
         assert_eq!(tr_zh("Counter-Strike 2"), "Counter-Strike 2");
+        // User macro / game / program / text names inside formatted UI strings stay verbatim.
+        assert_eq!(tr_zh("Macro: Power (once)"), "宏：Power（播放一次）");
+        assert_eq!(tr_zh("Macro: Stage Fright (while held)"), "宏：Stage Fright（按住时循环）");
+        assert_eq!(tr_zh("Power  \u{b7}  id 1  \u{b7}  12 bytes"), "Power  \u{b7}  编号 1  \u{b7}  12 字节");
+        assert_eq!(tr_zh("Profile: Stage Fright"), "配置：Stage Fright");
+        assert_eq!(tr_zh("Game profile: Power"), "游戏配置：Power");
+        assert_eq!(tr_zh("Assign Back (Stage Fright)"), "分配：后退 (Stage Fright)");
+        assert_eq!(tr_zh("Assign Back (Power (Deluxe))"), "分配：后退 (Power (Deluxe))");
+        assert_eq!(tr_zh("Text: Power\nBattery"), "文本：Power\nBattery");
+        assert_eq!(tr_zh("Program: Power.exe"), "程序：Power.exe");
     }
 }

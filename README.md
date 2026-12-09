@@ -117,6 +117,12 @@ Changes go to the config file and to the mouse immediately. If the mouse is
 asleep the window keeps the change pending and writes it when the mouse wakes
 up (the status line under the content tells you). Esc closes the window; the tray icon stays.
 
+The settings window and tray default to English. Community-maintained
+translations (currently Simplified Chinese) can be selected under Settings ->
+Language or `[tray] language` in `config.toml`. Translations are best effort:
+missing or outdated strings fall back to English, and fixes or new languages are
+welcome as pull requests to `locales/`.
+
 See [FEATURES.md](FEATURES.md) for the full Synapse feature map and the USB protocol reference, and [ROADMAP.md](ROADMAP.md) for what is done, what is partial and what the next releases aim for.
 
 ## Quick start
