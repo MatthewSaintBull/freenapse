@@ -2,6 +2,7 @@
 
 #![allow(non_snake_case, unsafe_op_in_unsafe_fn)]
 
+use crate::i18n::{format_message, tr};
 use windows_sys::Win32::Foundation::{POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::HDC;
 
@@ -245,7 +246,7 @@ impl Form {
         let h = self.label(title, sub);
         let (xs, total) = self.chip_spans(options);
         let w = total.min(self.cw());
-        self.push(id, self.right() - w, self.y + (h - CHIP_H) / 2, w, CHIP_H, Kind::Chips { options: options.to_vec(), selected, xs });
+        self.push(id, self.right() - w, self.y + (h - CHIP_H) / 2, w, CHIP_H, Kind::Chips { offset: 0, options: options.to_vec(), selected, xs });
         self.y += h;
     }
 
@@ -262,9 +263,19 @@ impl Form {
             );
             self.y += 28;
         }
-        let (xs, _) = self.chip_spans(options);
-        self.push(id, self.x + PAD, self.y, self.w - 2 * PAD, CHIP_H, Kind::Chips { options: options.to_vec(), selected, xs });
-        self.y += CHIP_H + 12;
+        let available = self.w - 2 * PAD;
+        let mut start = 0;
+        while start < options.len() {
+            let mut end = start + 1;
+            while end < options.len() && self.chip_spans(&options[start..=end]).1 <= available {
+                end += 1;
+            }
+            let (xs, _) = self.chip_spans(&options[start..end]);
+            let local = selected.filter(|i| *i >= start && *i < end).map(|i| i - start);
+            self.push(id, self.x + PAD, self.y, available, CHIP_H, Kind::Chips { offset: start, options: options[start..end].to_vec(), selected: local, xs });
+            self.y += CHIP_H + 12;
+            start = end;
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -329,9 +340,9 @@ impl Form {
     /// With `y`, a second row for the vertical DPI follows (independent X/Y).
     pub fn stage(&mut self, i: usize, dpi: u16, y: Option<u16>, active: bool, selectable: bool, dpi_max: u16) {
         let h = ROW_H;
-        let title = if selectable { format!("Stage {}", i + 1) } else { "Sensitivity".to_string() };
-        let title = if y.is_some() { format!("{title}  ·  X") } else { title };
-        let title = if active && selectable { format!("{title}  ·  Active") } else { title };
+        let title = if selectable { format_message("Stage {}", &[("0", format!("{}", i + 1))]) } else { tr("Sensitivity").to_string() };
+        let title = if y.is_some() { format_message("{title}  ·  X", &[("title", title.to_string())]) } else { title };
+        let title = if active && selectable { format_message("{title}  ·  Active", &[("title", title.to_string())]) } else { title };
         if selectable {
             self.push(Id::StageActive(i), self.x + PAD, self.y, LABEL_W - 10, h, Kind::Radio { on: active, text: title });
         } else {
@@ -405,6 +416,10 @@ impl Form {
         for (t, id, primary) in items {
             let icon = button_icon(*id, t);
             let w = self.measure(self.body, t) + 24 + if icon.is_some() { 24 } else { 0 };
+            if x > self.x + PAD && x + w > self.right() {
+                x = self.x + PAD;
+                self.y += BUTTON_H + 8;
+            }
             self.push(*id, x, self.y, w, BUTTON_H, Kind::Button { text: t.to_string(), primary: *primary, enabled: *id != Id::None, icon });
             x += w + 8;
         }
@@ -424,7 +439,7 @@ impl Form {
     /// One feature line on the Roadmap page: status pill, name, and a muted note.
     pub fn status(&mut self, st: Status, title: &str, note: &str) {
         let h = 36;
-        let badge_w = 72;
+        let badge_w = (self.measure(self.body, st.label()) + 16).max(72);
         self.push(Id::None, self.x + PAD, self.y + 4, 16, 16 + 12, Kind::Icon { icon: st.icon(), color: st.color() });
         self.push(Id::None, self.x + PAD + 24, self.y + (h - 22) / 2, badge_w, 22, Kind::Badge { text: st.label().to_string(), color: st.color() });
         let title_x = self.x + PAD + 24 + badge_w + 12;
@@ -499,13 +514,13 @@ pub enum Status {
 impl Status {
     fn label(self) -> &'static str {
         match self {
-            Status::Done => "Done",
-            Status::Partial => "Partial",
-            Status::Todo => "Planned",
-            Status::Never => "No",
-            Status::Verified => "Verified",
-            Status::Testing => "Testing",
-            Status::ReadOnly => "Read-only",
+            Status::Done => tr("Done"),
+            Status::Partial => tr("Partial"),
+            Status::Todo => tr("Planned"),
+            Status::Never => tr("No"),
+            Status::Verified => tr("Verified"),
+            Status::Testing => tr("Testing"),
+            Status::ReadOnly => tr("Read-only"),
         }
     }
 
@@ -541,8 +556,8 @@ impl Status {
 
 pub fn build(ui: &Ui, f: &mut Form) {
     if let Some(e) = ui.config_error() {
-        f.section_icon("Config file problem", Some(Icon::Warning));
-        f.note(&format!("{e}. Showing defaults; fix the file or press \"Re-import from mouse\" in Settings."));
+        f.section_icon(tr("Config file problem"), Some(Icon::Warning));
+        f.note(&format_message("{e}. Showing defaults; fix the file or press \"Re-import from mouse\" in Settings.", &[("e", e.to_string())]));
     }
     match ui.page {
         Page::Performance => performance(ui, f),
@@ -562,74 +577,77 @@ fn hz_labels(rates: &[u16]) -> Vec<String> {
 
 fn performance(ui: &Ui, f: &mut Form) {
     let cfg = &ui.cfg;
-    f.section_icon("Sensitivity", Some(Icon::Speed));
+    f.section_icon(tr("Sensitivity"), Some(Icon::Speed));
     let staged = cfg.dpi.stages.len() > 1;
-    f.toggle("Enable DPI stages", "Cycle through them with the mouse's DPI button", staged, Id::StagesEnabled);
+    f.toggle(tr("Enable DPI stages"), tr("Cycle through them with the mouse's DPI button"), staged, Id::StagesEnabled);
     let xy = !cfg.dpi.y_stages.is_empty();
-    f.toggle("Independent X and Y", "Separate horizontal and vertical sensitivity", xy, Id::XySplit);
+    f.toggle(tr("Independent X and Y"), tr("Separate horizontal and vertical sensitivity"), xy, Id::XySplit);
     let y_of = |i: usize| if xy { cfg.dpi.y_stages.get(i).copied() } else { None };
     if staged {
         let counts: Vec<String> = (1..=5).map(|n| n.to_string()).collect();
-        f.chips("Number of stages", "", &counts, Some(cfg.dpi.stages.len() - 1), Id::StageCount);
+        f.chips(tr("Number of stages"), "", &counts, Some(cfg.dpi.stages.len() - 1), Id::StageCount);
         f.gap(4);
         for (i, d) in cfg.dpi.stages.iter().enumerate() {
             f.stage(i, *d, y_of(i), cfg.dpi.active as usize == i + 1, true, ui.spec.dpi_max);
         }
-        f.note(&format!("Select the stage to use now. Range 100 to {} DPI in steps of 50; type an exact value in the box.", ui.spec.dpi_max));
+        f.note(&format_message(
+            "Select the stage to use now. Range 100 to {} DPI in steps of 50; type an exact value in the box.",
+            &[("0", format!("{}", ui.spec.dpi_max))],
+        ));
     } else {
         f.stage(0, cfg.dpi.stages[0], y_of(0), true, false, ui.spec.dpi_max);
-        f.note(&format!("Range 100 to {} DPI in steps of 50; type an exact value in the box.", ui.spec.dpi_max));
+        f.note(&format_message("Range 100 to {} DPI in steps of 50; type an exact value in the box.", &[("0", format!("{}", ui.spec.dpi_max))]));
     }
 
     if ui.spec.supports_acceleration {
-        f.section_icon("Dynamic Sensitivity", Some(Icon::Sliders));
+        f.section_icon(tr("Dynamic Sensitivity"), Some(Icon::Sliders));
         let a = &cfg.acceleration;
-        f.toggle("Enable Dynamic Sensitivity", "The mouse scales its sensitivity with how fast you move it (stored onboard)", a.enabled, Id::AccelOn);
+        f.toggle(tr("Enable Dynamic Sensitivity"), tr("The mouse scales its sensitivity with how fast you move it (stored onboard)"), a.enabled, Id::AccelOn);
         if a.enabled {
             let mode = a.mode().unwrap_or(Mode::Classic);
-            let modes = [Mode::Classic, Mode::Natural, Mode::Jump, Mode::Custom].map(|m| m.label().to_string());
-            f.chips("Curve", "", &modes, Some(mode as usize), Id::AccelMode);
+            let modes = [Mode::Classic, Mode::Natural, Mode::Jump, Mode::Custom].map(|m| tr(m.label()).to_string());
+            f.chips(tr("Curve"), "", &modes, Some(mode as usize), Id::AccelMode);
             f.gap(4);
             if mode == Mode::Custom {
                 f.curve(&a.curve, true, ui.curve_sel);
                 let can_remove = a.curve.len() > 2 && ui.curve_sel.is_some_and(|i| i > 0);
                 let can_add = a.curve.len() < crate::accel::MAX_CONTROL_POINTS;
                 f.buttons(&[
-                    ("Add point", if can_add { Id::CurveAdd } else { Id::None }, false),
-                    ("Remove point", if can_remove { Id::CurveRemove } else { Id::None }, false),
-                    ("Start from Classic", Id::CurveTemplate(0), false),
-                    ("Natural", Id::CurveTemplate(1), false),
-                    ("Jump", Id::CurveTemplate(2), false),
+                    (tr("Add point"), if can_add { Id::CurveAdd } else { Id::None }, false),
+                    (tr("Remove point"), if can_remove { Id::CurveRemove } else { Id::None }, false),
+                    (tr("Start from Classic"), Id::CurveTemplate(0), false),
+                    (tr("Natural"), Id::CurveTemplate(1), false),
+                    (tr("Jump"), Id::CurveTemplate(2), false),
                 ]);
-                f.note("Drag the points: horizontal is the speed of the movement, vertical the sensitivity multiplier (0.1 to 1.5). The curve stays flat after the last point. Click a point, then \"Remove point\" to delete it.");
+                f.note(tr("Drag the points: horizontal is the speed of the movement, vertical the sensitivity multiplier (0.1 to 1.5). The curve stays flat after the last point. Click a point, then \"Remove point\" to delete it."));
             } else {
                 f.curve(&mode.template(), false, None);
-                f.note("Classic, Natural and Jump are built into the mouse's firmware; the plot shows Synapse's drawing of each. Pick Custom to shape your own curve.");
+                f.note(tr("Classic, Natural and Jump are built into the mouse's firmware; the plot shows Synapse's drawing of each. Pick Custom to shape your own curve."));
             }
         }
     }
-    f.section_icon("Polling rate", Some(Icon::Bolt));
+    f.section_icon(tr("Polling rate"), Some(Icon::Bolt));
     let rates: &[u16] = ui.spec.polling_rates;
     let sel = rates.iter().position(|r| *r == cfg.polling.rate).unwrap_or(0);
     let sub = if rates.iter().any(|r| *r > 1000) {
-        "Reports per second. 4000 and 8000 need the HyperPolling dongle and use more battery"
+        tr("Reports per second. 4000 and 8000 need the HyperPolling dongle and use more battery")
     } else {
-        "Reports per second"
+        tr("Reports per second")
     };
-    f.ticks("Polling rate (Hz)", sub, &hz_labels(rates), sel, Id::Polling);
+    f.ticks(tr("Polling rate (Hz)"), sub, &hz_labels(rates), sel, Id::Polling);
 
-    f.note("Games can switch to their own polling rate, DPI stage and buttons while they run: see the Games page.");
+    f.note(tr("Games can switch to their own polling rate, DPI stage and buttons while they run: see the Games page."));
 
     if !ui.spec.lighting.is_empty() {
         lighting(ui, f);
     }
 
     if ui.spec.supports_rotation {
-        f.section_icon("Rotation", Some(Icon::Sync));
+        f.section_icon(tr("Rotation"), Some(Icon::Sync));
         let on = cfg.sensor.rotation != 0;
-        f.toggle("Enable rotation", "Compensate a tilted grip by rotating the sensor's axes", on, Id::RotationOn);
+        f.toggle(tr("Enable rotation"), tr("Compensate a tilted grip by rotating the sensor's axes"), on, Id::RotationOn);
         if on {
-            f.slider("Angle", "", -30, 30, 1, cfg.sensor.rotation as i32, |v| format!("{v}°"), Id::Rotation);
+            f.slider(tr("Angle"), "", -30, 30, 1, cfg.sensor.rotation as i32, |v| format!("{v}°"), Id::Rotation);
         }
     }
 }
@@ -649,12 +667,12 @@ pub const LIGHT_COLORS: [(&str, [u8; 3]); 8] = [
 fn lighting(ui: &Ui, f: &mut Form) {
     use crate::lighting::Effect;
     let cfg = &ui.cfg;
-    f.section_icon("Lighting", Some(Icon::Bolt));
-    let kinds: Vec<String> = ["Off", "Static", "Breathing", "Spectrum"].iter().map(|s| s.to_string()).collect();
+    f.section_icon(tr("Lighting"), Some(Icon::Bolt));
+    let kinds: Vec<String> = [tr("Off"), tr("Static"), tr("Breathing"), tr("Spectrum")].iter().map(|s| s.to_string()).collect();
     for (i, (zone, _)) in ui.spec.lighting.iter().enumerate() {
         let title = match *zone {
-            "logo" => "Logo",
-            "wheel" => "Scroll wheel",
+            "logo" => tr("Logo"),
+            "wheel" => tr("Scroll wheel"),
             z => z,
         };
         let e = cfg.lighting.zone(zone).and_then(|s| Effect::parse(s).ok());
@@ -664,12 +682,12 @@ fn lighting(ui: &Ui, f: &mut Form) {
             Effect::Breathing(_) | Effect::BreathingRandom => 2,
             Effect::Spectrum => 3,
         });
-        let sub = if e.is_none() { "Not set: the mouse keeps the effect it has" } else { "" };
+        let sub = if e.is_none() { tr("Not set: the mouse keeps the effect it has") } else { "" };
         f.chips(title, sub, &kinds, sel, Id::LightEffect(i));
         if let Some(e @ (Effect::Static(_) | Effect::Breathing(_) | Effect::BreathingRandom)) = e {
-            let mut colors: Vec<String> = LIGHT_COLORS.iter().map(|(l, _)| l.to_string()).collect();
+            let mut colors: Vec<String> = LIGHT_COLORS.iter().map(|(l, _)| tr(l).to_string()).collect();
             if !matches!(e, Effect::Static(_)) {
-                colors.push("Random".into());
+                colors.push(tr("Random").into());
             }
             let csel = match e {
                 Effect::BreathingRandom => Some(LIGHT_COLORS.len()),
@@ -679,21 +697,21 @@ fn lighting(ui: &Ui, f: &mut Form) {
         }
         f.gap(4);
     }
-    f.slider("Brightness", "Every zone", 0, 100, 5, cfg.lighting.brightness.unwrap_or(100) as i32, |v| format!("{v} %"), Id::Brightness);
-    f.note("Stored in the mouse, so the lights look the same on any computer. Other colours: set \"static:#rrggbb\" in the config's [lighting] table.");
+    f.slider(tr("Brightness"), tr("Every zone"), 0, 100, 5, cfg.lighting.brightness.unwrap_or(100) as i32, |v| format!("{v} %"), Id::Brightness);
+    f.note(tr("Stored in the mouse, so the lights look the same on any computer. Other colours: set \"static:#rrggbb\" in the config's [lighting] table."));
 }
 
 /// "1600 DPI  ·  2000 Hz" for a profile's tile.
 fn tile_summary(cfg: &crate::config::Config, g: &crate::config::GameConfig) -> String {
     let stage = match g.dpi_stage.and_then(|s| cfg.dpi.stages.get(s as usize - 1)) {
         Some(d) => format!("{d} DPI"),
-        None => "DPI kept".to_string(),
+        None => tr("DPI kept").to_owned(),
     };
     let polling = match g.polling {
-        Some(p) => format!("{p} Hz"),
-        None => format!("{} Hz", cfg.polling.game_rate),
+        Some(p) => format_message("{p} Hz", &[("p", format!("{}", p))]),
+        None => format_message("{} Hz", &[("0", format!("{}", cfg.polling.game_rate))]),
     };
-    format!("{stage}  ·  {polling}")
+    if crate::i18n::is_russian() { format!("{stage}\n{polling}") } else { format!("{stage}  ·  {polling}") }
 }
 
 /// Launcher name shown on a tile while hovering it.
@@ -708,8 +726,8 @@ fn badge_of(source: Option<&str>) -> &'static str {
         Some("Riot") => "Riot",
         Some("Ubisoft Connect") => "Ubisoft Connect",
         Some("Rockstar") => "Rockstar",
-        Some(_) => "Launcher",
-        None => "Program",
+        Some(_) => tr("Launcher"),
+        None => tr("Program"),
     }
 }
 
@@ -717,11 +735,11 @@ fn games(ui: &Ui, f: &mut Form) {
     let cfg = &ui.cfg;
     let rates: &[u16] = ui.spec.polling_rates;
 
-    f.section_icon("Game profiles", Some(Icon::Game));
+    f.section_icon(tr("Game profiles"), Some(Icon::Game));
     if cfg.games.is_empty() {
-        f.note("No game profiles yet. Click an installed game below, or add a program, to give it its own DPI stage, polling rate and buttons. The tray app switches the mouse to them while the game is in the foreground.");
+        f.note(tr("No game profiles yet. Click an installed game below, or add a program, to give it its own DPI stage, polling rate and buttons. The tray app switches the mouse to them while the game is in the foreground."));
     } else {
-        f.note("Click a profile to change it. The tray app applies it about two seconds after the game takes the foreground and restores your normal settings when you leave it.");
+        f.note(tr("Click a profile to change it. The tray app applies it about two seconds after the game takes the foreground and restores your normal settings when you leave it."));
     }
     let mut tiles: Vec<TileItem> = cfg
         .games
@@ -737,27 +755,34 @@ fn games(ui: &Ui, f: &mut Form) {
         })
         .collect();
     // The last tile adds any program (games outside a launcher).
-    tiles.push(TileItem { id: Id::GameBrowse, title: "Add a program".to_string(), sub: "Any .exe".to_string(), badge: "", art: TileArt::Add, selected: false });
+    tiles.push(TileItem {
+        id: Id::GameBrowse,
+        title: tr("Add a program").to_string(),
+        sub: tr("Any .exe").to_string(),
+        badge: "",
+        art: TileArt::Add,
+        selected: false,
+    });
     f.tiles(tiles);
 
     if let Some(g) = cfg.games.get(ui.sel_game).filter(|_| ui.game_open) {
-        f.section_icon(&format!("Profile: {}", g.label()), Some(Icon::Sliders));
+        f.section_icon(&format_message("Profile: {}", &[("0", g.label().to_string())]), Some(Icon::Sliders));
         game_settings(ui, f, g, rates);
     }
 
-    f.section_icon("Installed games", Some(Icon::Folder));
+    f.section_icon(tr("Installed games"), Some(Icon::Folder));
     let free = ui.games_without_profile();
     let sources = ui.library_sources();
     if ui.scanning && ui.library.is_empty() {
-        f.note("Looking for installed games...");
+        f.note(tr("Looking for installed games..."));
     } else if ui.library.is_empty() {
-        f.note("No games found in Steam, Epic Games, GOG, EA app, Battle.net, Riot, Ubisoft Connect, Rockstar or the Xbox app.");
+        f.note(tr("No games found in Steam, Epic Games, GOG, EA app, Battle.net, Riot, Ubisoft Connect, Rockstar or the Xbox app."));
     } else {
-        f.note(&format!("{} games found. Click one to create its profile.", ui.library.len()));
+        f.note(&format_message("{} games found. Click one to create its profile.", &[("0", format!("{}", ui.library.len()))]));
     }
     // Filter chips per launcher (DESIGN.md 4.13), with counts, then the search box.
     if !sources.is_empty() {
-        let mut chips = vec![format!("All {}", ui.library.len())];
+        let mut chips = vec![format_message("All {}", &[("0", format!("{}", ui.library.len()))])];
         chips.extend(sources.iter().map(|s| format!("{s} {}", ui.library.iter().filter(|l| l.source == *s).count())));
         let sel = ui.lib_source.and_then(|s| sources.iter().position(|x| *x == s)).map(|i| i + 1).unwrap_or(0);
         f.chips_wide("", &chips, Some(sel), Id::GameSource);
@@ -778,67 +803,85 @@ fn games(ui: &Ui, f: &mut Form) {
     let none = shown.is_empty();
     f.tiles(shown);
     if none && (!filter.is_empty() || ui.lib_source.is_some()) {
-        f.note("No game matches the search.");
+        f.note(tr("No game matches the search."));
     }
-    f.buttons(&[(if ui.scanning { "Scanning..." } else { "Scan again" }, if ui.scanning { Id::None } else { Id::GameScan }, false)]);
+    f.buttons(&[(if ui.scanning { tr("Scanning...") } else { tr("Scan again") }, if ui.scanning { Id::None } else { Id::GameScan }, false)]);
 
-    f.section_icon("In-game polling rate", Some(Icon::Bolt));
+    f.section_icon(tr("In-game polling rate"), Some(Icon::Bolt));
     let gsel = rates.iter().position(|r| *r == cfg.polling.game_rate).unwrap_or(0);
-    f.ticks("Rate while gaming (Hz)", "Used by game profiles set to \"In-game rate\"", &hz_labels(rates), gsel, Id::GameRate);
+    f.ticks(tr("Rate while gaming (Hz)"), tr("Used by game profiles set to \"In-game rate\""), &hz_labels(rates), gsel, Id::GameRate);
     if !cfg.polling.games.is_empty() {
-        f.edit("More programs", "Executable names, comma separated: they get the in-game rate only", &cfg.polling.games.join(", "), false, Id::GamesEdit);
+        f.edit(
+            tr("More programs"),
+            tr("Executable names, comma separated: they get the in-game rate only"),
+            &cfg.polling.games.join(", "),
+            false,
+            Id::GamesEdit,
+        );
     }
-    f.note("Like Synapse's in-game polling rate. Higher rates use more battery, so the rate only goes up while a game is in the foreground.");
+    f.note(tr("Like Synapse's in-game polling rate. Higher rates use more battery, so the rate only goes up while a game is in the foreground."));
 }
 
 /// The settings of the open game profile.
 fn game_settings(ui: &Ui, f: &mut Form, g: &crate::config::GameConfig, rates: &[u16]) {
     let cfg = &ui.cfg;
-    let mut stages = vec!["Keep".to_string()];
-    stages.extend((1..=cfg.dpi.stages.len()).map(|i| format!("Stage {i} ({})", cfg.dpi.stages[i - 1])));
-    f.chips_wide("DPI stage while playing", &stages, Some(g.dpi_stage.map(|s| s as usize).filter(|s| *s <= cfg.dpi.stages.len()).unwrap_or(0)), Id::GameStage);
+    let mut stages = vec![tr("Keep").to_string()];
+    stages
+        .extend((1..=cfg.dpi.stages.len()).map(|i| format_message("Stage {i} ({})", &[("i", format!("{}", i)), ("0", format!("{}", cfg.dpi.stages[i - 1]))])));
+    f.chips_wide(
+        tr("DPI stage while playing"),
+        &stages,
+        Some(g.dpi_stage.map(|s| s as usize).filter(|s| *s <= cfg.dpi.stages.len()).unwrap_or(0)),
+        Id::GameStage,
+    );
     if cfg.dpi.stages.len() < 2 {
-        f.note("Only one DPI stage is set up. Enable DPI stages on the Performance page to give games their own sensitivity.");
+        f.note(tr("Only one DPI stage is set up. Enable DPI stages on the Performance page to give games their own sensitivity."));
     }
-    let mut polls = vec![format!("In-game rate ({})", cfg.polling.game_rate)];
-    polls.extend(rates.iter().map(|r| format!("{r} Hz")));
+    let mut polls = vec![format_message("In-game rate ({})", &[("0", format!("{}", cfg.polling.game_rate))])];
+    polls.extend(rates.iter().map(|r| format_message("{r} Hz", &[("r", format!("{}", r))])));
     let psel = g.polling.and_then(|p| rates.iter().position(|r| *r == p)).map(|i| i + 1).unwrap_or(0);
-    f.chips_wide("Polling rate while playing", &polls, Some(psel), Id::GamePolling);
-    f.edit("Name", "Shown here and in the tray tooltip. Press Enter to save", &g.label(), false, Id::GameName);
-    let exe_sub =
-        if g.dir.is_empty() { "Executable name, e.g. cs2.exe. Press Enter to save" } else { "Optional: every program in the game's folder already counts" };
-    f.edit("Program", exe_sub, &g.exe, false, Id::GameExe);
+    f.chips_wide(tr("Polling rate while playing"), &polls, Some(psel), Id::GamePolling);
+    f.edit(tr("Name"), tr("Shown here and in the tray tooltip. Press Enter to save"), &g.label(), false, Id::GameName);
+    let exe_sub = if g.dir.is_empty() {
+        tr("Executable name, e.g. cs2.exe. Press Enter to save")
+    } else {
+        tr("Optional: every program in the game's folder already counts")
+    };
+    f.edit(tr("Program"), exe_sub, &g.exe, false, Id::GameExe);
     if !g.dir.is_empty() {
-        f.info("Folder", &g.dir);
+        f.info(tr("Folder"), &g.dir);
     }
     let n = g.buttons.len();
     f.info(
-        "Buttons",
+        tr("Buttons"),
         &if n == 0 {
-            "same as the Normal layout".to_string()
+            tr("same as the Normal layout").to_string()
         } else {
-            format!("{n} assignment{} of its own, the rest as in the Normal layout", if n == 1 { "" } else { "s" })
+            format_message(
+                "{n} assignment{} of its own, the rest as in the Normal layout",
+                &[("n", format!("{}", n)), ("0", (if n == 1 { "" } else { "s" }).to_string())],
+            )
         },
     );
-    f.buttons(&[("Edit button layout", Id::GameButtons, true), ("Remove profile", Id::GameRemove, false)]);
+    f.buttons(&[(tr("Edit button layout"), Id::GameButtons, true), (tr("Remove profile"), Id::GameRemove, false)]);
 }
 
 fn calibration(ui: &Ui, f: &mut Form) {
     use crate::sensor::{ASYM_LAND_MIN, ASYM_LIFT_MAX, ASYM_LIFT_MIN};
     let s = &ui.cfg.sensor;
-    f.section_icon("Smart Tracking", Some(Icon::Track));
-    let modes = ["Smart Tracking", "Keep current"].map(String::from);
+    f.section_icon(tr("Smart Tracking"), Some(Icon::Track));
+    let modes = [tr("Smart Tracking"), tr("Keep current")].map(String::from);
     let sel = if s.tracking == "smart" { Some(0) } else { Some(1) };
-    f.chips("Tracking", "The two lift-off modes Synapse offers for this mouse", &modes, sel, Id::TrackMode);
+    f.chips(tr("Tracking"), tr("The two lift-off modes Synapse offers for this mouse"), &modes, sel, Id::TrackMode);
     if s.tracking != "smart" {
-        f.note("The mouse keeps whatever lift-off setting is stored in it. Pick Smart Tracking to set it from here.");
+        f.note(tr("The mouse keeps whatever lift-off setting is stored in it. Pick Smart Tracking to set it from here."));
         return;
     }
-    f.toggle("Asymmetric cut-off", "Separate lift-off and landing levels instead of one distance", s.asymmetric, Id::Asym);
+    f.toggle(tr("Asymmetric cut-off"), tr("Separate lift-off and landing levels instead of one distance"), s.asymmetric, Id::Asym);
     if s.asymmetric {
         f.slider(
-            "Lift-off",
-            "Tracking stops at this level (low to high)",
+            tr("Lift-off"),
+            tr("Tracking stops at this level (low to high)"),
             ASYM_LIFT_MIN as i32,
             ASYM_LIFT_MAX as i32,
             1,
@@ -847,8 +890,8 @@ fn calibration(ui: &Ui, f: &mut Form) {
             Id::Lift,
         );
         f.slider(
-            "Landing",
-            "Tracking resumes at this level, below the lift-off",
+            tr("Landing"),
+            tr("Tracking resumes at this level, below the lift-off"),
             ASYM_LAND_MIN as i32,
             (s.lift as i32 - 1).max(ASYM_LAND_MIN as i32),
             1,
@@ -856,20 +899,29 @@ fn calibration(ui: &Ui, f: &mut Form) {
             |v| v.to_string(),
             Id::Land,
         );
-        f.note("Same sliders as Synapse's Asymmetric Cut-off for this mouse (lift-off 2..26, landing 1..25, Synapse's defaults 13 / 12). The mouse accepts the values but cannot read them back, so they are rewritten on every apply.");
+        f.note(tr("Same sliders as Synapse's Asymmetric Cut-off for this mouse (lift-off 2..26, landing 1..25, Synapse's defaults 13 / 12). The mouse accepts the values but cannot read them back, so they are rewritten on every apply."));
     } else {
-        f.slider("Lift-off distance", "1 mm is the lowest the sensor supports", 1, 3, 1, s.lift as i32, |v| format!("{v} mm"), Id::Lift);
-        f.note("Smart Tracking lets the sensor adapt to the surface by itself. Synapse offers no surface calibration or mouse-mat presets for this mouse, so neither does freenapse.");
+        f.slider(
+            tr("Lift-off distance"),
+            tr("1 mm is the lowest the sensor supports"),
+            1,
+            3,
+            1,
+            s.lift as i32,
+            |v| format_message("{v} mm", &[("v", format!("{}", v))]),
+            Id::Lift,
+        );
+        f.note(tr("Smart Tracking lets the sensor adapt to the surface by itself. Synapse offers no surface calibration or mouse-mat presets for this mouse, so neither does freenapse."));
     }
 }
 
 fn power(ui: &Ui, f: &mut Form) {
     let cfg = &ui.cfg;
-    f.section_icon("Battery", Some(Icon::Battery));
+    f.section_icon(tr("Battery"), Some(Icon::Battery));
     f.battery();
     f.slider(
-        "Battery notification",
-        "The tray app pops a notification at this level",
+        tr("Battery notification"),
+        tr("The tray app pops a notification at this level"),
         5,
         50,
         1,
@@ -878,22 +930,22 @@ fn power(ui: &Ui, f: &mut Form) {
         Id::NotifyPercent,
     );
 
-    f.section_icon("Power saving", Some(Icon::Power));
+    f.section_icon(tr("Power saving"), Some(Icon::Power));
     f.slider(
-        "Idle sleep",
-        "Sleep after this much inactivity (wakes on the first movement)",
+        tr("Idle sleep"),
+        tr("Sleep after this much inactivity (wakes on the first movement)"),
         1,
         15,
         1,
         (cfg.power.idle_seconds / 60) as i32,
-        |v| if v == 1 { "1 minute".to_string() } else { format!("{v} minutes") },
+        |v| if v == 1 { tr("1 minute").to_string() } else { format_message("{v} minutes", &[("v", format!("{}", v))]) },
         Id::Idle,
     );
     // Same rule as Synapse: the firmware only honours low power mode at 1000 Hz or less.
     let lpm_ok = cfg.polling.rate <= 1000;
     f.slider_opt(
-        "Low power mode",
-        "When wireless, the mouse enters low power mode once the battery is below this level",
+        tr("Low power mode"),
+        tr("When wireless, the mouse enters low power mode once the battery is below this level"),
         5,
         100,
         5,
@@ -903,13 +955,13 @@ fn power(ui: &Ui, f: &mut Form) {
         lpm_ok,
     );
     if !lpm_ok {
-        f.warning("Low power mode is not supported at polling rates of 2000 Hz and above. Lower the polling rate to use it.");
+        f.warning(tr("Low power mode is not supported at polling rates of 2000 Hz and above. Lower the polling rate to use it."));
     }
 
     if ui.wireless && ui.spec.pairing {
-        f.section_icon("HyperPolling wireless dongle", Some(Icon::Wifi));
-        let leds = ["Battery status", "Polling rate", "Off"].map(String::from);
-        f.chips("Indicator LED", "What the light on the dongle shows", &leds, Some((cfg.dongle.led as usize).clamp(1, 3) - 1), Id::DongleLed);
+        f.section_icon(tr("HyperPolling wireless dongle"), Some(Icon::Wifi));
+        let leds = [tr("Battery status"), tr("Polling rate"), tr("Off")].map(String::from);
+        f.chips(tr("Indicator LED"), tr("What the light on the dongle shows"), &leds, Some((cfg.dongle.led as usize).clamp(1, 3) - 1), Id::DongleLed);
     }
 }
 
@@ -1007,37 +1059,37 @@ pub fn options_for(cat: usize, stages: usize) -> Vec<(String, String)> {
     match cat {
         CAT_MOUSE => {
             let mut v: Vec<(String, String)> = CLICK_CODES.iter().map(|(n, _)| (pretty_button(n), format!("mouse:{n}"))).collect();
-            v.push(("Double click".to_string(), "double-click".to_string()));
+            v.push((tr("Double click").to_string(), "double-click".to_string()));
             v
         }
         CAT_SYSTEM => {
             let mut v: Vec<(String, String)> =
-                [("Sleep", "sleep"), ("Power", "power"), ("Wake", "wake")].iter().map(|(l, s)| (l.to_string(), format!("system:{s}"))).collect();
-            v.push(("Profile cycle up".to_string(), "profile-cycle-up".to_string()));
-            v.push(("Profile cycle down".to_string(), "profile-cycle-down".to_string()));
+                [(tr("Sleep"), "sleep"), (tr("Power"), "power"), (tr("Wake"), "wake")].iter().map(|(l, s)| (l.to_string(), format!("system:{s}"))).collect();
+            v.push((tr("Profile cycle up").to_string(), "profile-cycle-up".to_string()));
+            v.push((tr("Profile cycle down").to_string(), "profile-cycle-down".to_string()));
             v
         }
         3 => {
             let mut v = vec![
-                ("Cycle stages".to_string(), "dpi-cycle".to_string()),
-                ("Cycle up".to_string(), "dpi-up".to_string()),
-                ("Cycle down".to_string(), "dpi-down".to_string()),
+                (tr("Cycle stages").to_string(), "dpi-cycle".to_string()),
+                (tr("Cycle up").to_string(), "dpi-up".to_string()),
+                (tr("Cycle down").to_string(), "dpi-down".to_string()),
             ];
             for i in 1..=stages.clamp(1, 5) {
-                v.push((format!("Stage {i}"), format!("dpi-stage:{i}")));
+                v.push((format_message("Stage {i}", &[("i", format!("{}", i))]), format!("dpi-stage:{i}")));
             }
-            v.push(("Clutch 400 DPI".to_string(), "clutch:400".to_string()));
-            v.push(("Clutch 800 DPI".to_string(), "clutch:800".to_string()));
+            v.push((tr("Clutch 400 DPI").to_string(), "clutch:400".to_string()));
+            v.push((tr("Clutch 800 DPI").to_string(), "clutch:800".to_string()));
             v
         }
         4 => [
-            ("Play / Pause", "play-pause"),
-            ("Mute", "mute"),
-            ("Volume up", "vol-up"),
-            ("Volume down", "vol-down"),
-            ("Next track", "next"),
-            ("Previous track", "prev"),
-            ("Stop", "stop"),
+            (tr("Play / Pause"), "play-pause"),
+            (tr("Mute"), "mute"),
+            (tr("Volume up"), "vol-up"),
+            (tr("Volume down"), "vol-down"),
+            (tr("Next track"), "next"),
+            (tr("Previous track"), "prev"),
+            (tr("Stop"), "stop"),
         ]
         .iter()
         .map(|(l, s)| (l.to_string(), format!("media:{s}")))
@@ -1048,23 +1100,23 @@ pub fn options_for(cat: usize, stages: usize) -> Vec<(String, String)> {
 
 fn pretty_button(name: &str) -> String {
     match name {
-        "left" => "Left click",
-        "right" => "Right click",
-        "middle" => "Middle click",
-        "back" => "Back",
-        "forward" => "Forward",
-        "scroll-up" => "Scroll up",
-        "scroll-down" => "Scroll down",
-        "dpi" => "DPI button",
-        "right-front" => "Right front side button",
-        "right-rear" => "Right rear side button",
-        "dpi-up" => "DPI up",
-        "dpi-down" => "DPI down",
-        "tilt-left" => "Wheel tilt left",
-        "tilt-right" => "Wheel tilt right",
-        "clutch" => "Sensitivity clutch",
-        "profile" => "Profile button",
-        "scroll-mode" => "Scroll mode button",
+        "left" => tr("Left click"),
+        "right" => tr("Right click"),
+        "middle" => tr("Middle click"),
+        "back" => tr("Back"),
+        "forward" => tr("Forward"),
+        "scroll-up" => tr("Scroll up"),
+        "scroll-down" => tr("Scroll down"),
+        "dpi" => tr("DPI button"),
+        "right-front" => tr("Right front side button"),
+        "right-rear" => tr("Right rear side button"),
+        "dpi-up" => tr("DPI up"),
+        "dpi-down" => tr("DPI down"),
+        "tilt-left" => tr("Wheel tilt left"),
+        "tilt-right" => tr("Wheel tilt right"),
+        "clutch" => tr("Sensitivity clutch"),
+        "profile" => tr("Profile button"),
+        "scroll-mode" => tr("Scroll mode button"),
         other => other,
     }
     .to_string()
@@ -1079,9 +1131,9 @@ fn default_label(own: &str, buttons: &[PhysicalButton], macros_: &[MacroConfig])
     match (crate::config::spec_for(&b.default), b.default.0) {
         (Some(spec), _) => pretty_spec(Some(&spec), own, buttons, macros_),
         // Functions the config has no value for (the Basilisk V3's scroll-mode button and tilts).
-        (None, [0x12, ..]) => "Scroll mode".into(),
-        (None, [0x0e, _, 0x68, ..]) => "Scroll left".into(),
-        (None, [0x0e, _, 0x69, ..]) => "Scroll right".into(),
+        (None, [0x12, ..]) => tr("Scroll mode").into(),
+        (None, [0x0e, _, 0x68, ..]) => tr("Scroll left").into(),
+        (None, [0x0e, _, 0x69, ..]) => tr("Scroll right").into(),
         (None, _) => pretty_button(own),
     }
 }
@@ -1091,38 +1143,55 @@ pub fn pretty_spec(spec: Option<&str>, own: &str, buttons: &[PhysicalButton], ma
     if let Some(s) = spec {
         let (base, rate) = turbo_split(s);
         if let Some(n) = rate {
-            return format!("{} · turbo {n}/s", pretty_spec(Some(&base), own, buttons, macros_));
+            return format_message("{} · turbo {n}/s", &[("0", pretty_spec(Some(&base), own, buttons, macros_)), ("n", n.to_string())]);
         }
         match software_step(spec, macros_) {
-            Some(("launch", p)) => return format!("Program: {}", macros::launch_label(&p)),
-            Some(("text", t)) => return format!("Text: {t}"),
+            Some(("launch", p)) => return format_message("Program: {}", &[("0", macros::launch_label(&p).to_string())]),
+            Some(("text", t)) => return format_message("Text: {t}", &[("t", t.to_string())]),
             _ => {}
         }
         if let Some((id, play)) = parse_button(s).ok().flatten().and_then(|f| f.macro_binding()) {
-            let name = macros_.iter().find(|m| m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| format!("macro {id}"));
-            return format!("Macro: {name} ({})", play.label().to_lowercase());
+            let name =
+                macros_.iter().find(|m| m.id == id).map(|m| m.name.clone()).unwrap_or_else(|| format_message("macro {id}", &[("id", format!("{}", id))]));
+            return format_message(
+                "Macro: {name} ({})",
+                &[
+                    ("name", name.to_string()),
+                    (
+                        "0",
+                        match play {
+                            Playback::Times(1) => tr("Play once").to_string(),
+                            Playback::Times(n) => format_message("Play {n} times", &[("n", n.to_string())]),
+                            Playback::Held => tr("While held").to_string(),
+                            Playback::Toggle => tr("Toggle").to_string(),
+                            Playback::Sequence => tr("Sequence").to_string(),
+                        }
+                        .to_lowercase(),
+                    ),
+                ],
+            );
         }
     }
     match spec {
-        None | Some("default") => format!("{} (default)", default_label(own, buttons, macros_)),
-        Some("disabled") => "Disabled".into(),
+        None | Some("default") => format_message("{} (default)", &[("0", default_label(own, buttons, macros_).to_string())]),
+        Some("disabled") => tr("Disabled").into(),
         Some("hypershift") => "Hypershift".into(),
-        Some("double-click") => "Double click".into(),
-        Some("system:sleep") => "Sleep".into(),
-        Some("system:power") => "Power".into(),
-        Some("system:wake") => "Wake".into(),
-        Some("dpi-cycle") => "DPI cycle".into(),
-        Some("dpi-up") => "DPI cycle up".into(),
-        Some("dpi-down") => "DPI cycle down".into(),
-        Some(s) if s.starts_with("dpi-stage:") => format!("DPI stage {}", &s[10..]),
-        Some(s) if s.starts_with("clutch:") => format!("Sensitivity clutch {} DPI", s[7..].replace(':', " x ")),
-        Some("profile-next") => "Next profile".into(),
-        Some("profile-prev") => "Previous profile".into(),
-        Some("profile-cycle-up") => "Profile cycle up".into(),
-        Some("profile-cycle-down") => "Profile cycle down".into(),
+        Some("double-click") => tr("Double click").into(),
+        Some("system:sleep") => tr("Sleep").into(),
+        Some("system:power") => tr("Power").into(),
+        Some("system:wake") => tr("Wake").into(),
+        Some("dpi-cycle") => tr("DPI cycle").into(),
+        Some("dpi-up") => tr("DPI cycle up").into(),
+        Some("dpi-down") => tr("DPI cycle down").into(),
+        Some(s) if s.starts_with("dpi-stage:") => format_message("DPI stage {}", &[("0", s[10..].to_string())]),
+        Some(s) if s.starts_with("clutch:") => format_message("Sensitivity clutch {} DPI", &[("0", s[7..].replace(':', " x ").to_string())]),
+        Some("profile-next") => tr("Next profile").into(),
+        Some("profile-prev") => tr("Previous profile").into(),
+        Some("profile-cycle-up") => tr("Profile cycle up").into(),
+        Some("profile-cycle-down") => tr("Profile cycle down").into(),
         Some(s) if s.starts_with("mouse:") => pretty_button(&s[6..]),
         Some(s) if s.starts_with("media:") => options_for(4, 1).iter().find(|(_, v)| v == s).map(|(l, _)| l.clone()).unwrap_or_else(|| s.to_string()),
-        Some("key:") => "Keyboard: type a key".into(),
+        Some("key:") => tr("Keyboard: type a key").into(),
         Some(s) if s.starts_with("key:") => {
             let parts: Vec<String> = s[4..]
                 .split('+')
@@ -1136,7 +1205,7 @@ pub fn pretty_spec(spec: Option<&str>, own: &str, buttons: &[PhysicalButton], ma
                     }
                 })
                 .collect();
-            format!("Key: {}", parts.join(" + "))
+            format_message("Key: {}", &[("0", parts.join(" + ").to_string())])
         }
         Some(s) => s.to_string(),
     }
@@ -1144,8 +1213,8 @@ pub fn pretty_spec(spec: Option<&str>, own: &str, buttons: &[PhysicalButton], ma
 
 fn customize(ui: &Ui, f: &mut Form) {
     let cfg = &ui.cfg;
-    f.section_icon("Button assignment", Some(Icon::Mouse));
-    let mut layers = vec!["Normal".to_string(), "Hypershift".to_string()];
+    f.section_icon(tr("Button assignment"), Some(Icon::Mouse));
+    let mut layers = vec![tr("Normal").to_string(), "Hypershift".to_string()];
     layers.extend(cfg.games.iter().map(|g| {
         let l = g.label();
         if l.chars().count() > 20 { format!("{}...", l.chars().take(18).collect::<String>().trim_end()) } else { l }
@@ -1155,7 +1224,7 @@ fn customize(ui: &Ui, f: &mut Form) {
         Layer::Hypershift => 1,
         Layer::Game(i) => 2 + i.min(cfg.games.len().saturating_sub(1)),
     };
-    f.chips_wide("Layer", &layers, Some(layer_sel), Id::Layer);
+    f.chips_wide(tr("Layer"), &layers, Some(layer_sel), Id::Layer);
     f.gap(2);
 
     // Left: list of the physical buttons. Right: the mouse with clickable areas.
@@ -1191,12 +1260,12 @@ fn customize(ui: &Ui, f: &mut Form) {
     f.push(Id::SelectButton(sel), art_x, y0, art_w, art_h, Kind::MouseArt { highlight: sel, regions });
     if hs && !cfg.buttons.values().any(|v| v == "hypershift") {
         f.gap(6);
-        f.note("No button is assigned to Hypershift yet, so this layer cannot be reached. Assign Hypershift to a button in the normal layer first.");
+        f.note(tr("No button is assigned to Hypershift yet, so this layer cannot be reached. Assign Hypershift to a button in the normal layer first."));
     }
     if let Layer::Game(i) = ui.layer {
         f.gap(6);
         let exe = cfg.games.get(i).map(|g| g.label()).unwrap_or_else(|| "?".into());
-        f.note(&format!("Layout used while {exe} is in the foreground: the tray app writes it to the mouse when the game starts and restores the Normal layout when it ends. Buttons set to Default keep their Normal assignment."));
+        f.note(&format_message("Layout used while {exe} is in the foreground: the tray app writes it to the mouse when the game starts and restores the Normal layout when it ends. Buttons set to Default keep their Normal assignment.", &[("exe", exe.to_string())]));
     }
 
     let name = ui.sel().name;
@@ -1215,9 +1284,10 @@ fn customize(ui: &Ui, f: &mut Form) {
         Layer::Hypershift => " (Hypershift)".to_string(),
         Layer::Game(i) => format!(" ({})", cfg.games.get(i).map(|g| g.label()).unwrap_or_default()),
     };
-    f.section_icon(&format!("Assign {}{layer_title}", pretty_button(name)), Some(Icon::Edit));
-    let cats = CATEGORIES.map(String::from);
-    f.chips_wide("Function", &cats, Some(cat), Id::Category(0));
+    let assign = tr("Assign");
+    f.section_icon(&format!("{assign} {}{layer_title}", pretty_button(name)), Some(Icon::Edit));
+    let cats = CATEGORIES.map(|s| tr(s).to_string());
+    f.chips_wide(tr("Function"), &cats, Some(cat), Id::Category(0));
     match cat {
         CAT_MOUSE | 3 | 4 | CAT_SYSTEM => {
             let opts = options_for(cat, cfg.dpi.stages.len());
@@ -1228,50 +1298,52 @@ fn customize(ui: &Ui, f: &mut Form) {
                 turbo_controls(f, rate);
             }
             if cat == CAT_SYSTEM {
-                f.note("Sleep, Power and Wake send the system's power keys, like the keys on some keyboards. Windows decides what happens (sleep, shut down, wake).");
+                f.note(tr("Sleep, Power and Wake send the system's power keys, like the keys on some keyboards. Windows decides what happens (sleep, shut down, wake)."));
             }
         }
         CAT_KEYBOARD => {
             let cur = base.strip_prefix("key:").unwrap_or("");
-            f.edit("Key combination", "Press Enter to save", cur, false, Id::KeyEdit);
+            f.edit(tr("Key combination"), tr("Press Enter to save"), cur, false, Id::KeyEdit);
             if base.starts_with("key:") {
                 turbo_controls(f, rate);
             }
-            f.note("Names: a-z, 0-9, f1-f24, enter, esc, tab, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, and the punctuation keys. Modifiers: ctrl, shift, alt, win, e.g. ctrl+shift+c.");
+            f.note(tr("Names: a-z, 0-9, f1-f24, enter, esc, tab, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, and the punctuation keys. Modifiers: ctrl, shift, alt, win, e.g. ctrl+shift+c."));
         }
         CAT_MACRO => {
             let bound = spec.and_then(|s| parse_button(s).ok().flatten()).and_then(|f| f.macro_binding());
             let names: Vec<String> = cfg.macros.iter().map(|m| m.name.clone()).collect();
             let sel = bound.and_then(|(id, _)| cfg.macros.iter().position(|m| m.id == id));
-            f.chips_wide("Macro", &names, sel, Id::Option(0));
+            f.chips_wide(tr("Macro"), &names, sel, Id::Option(0));
             let play = bound.map(|(_, p)| p).unwrap_or(Playback::Times(1));
-            f.chips_wide("Playback", &PLAYBACKS.map(String::from), Some(playback_index(play)), Id::MacroPlay);
+            f.chips_wide(tr("Playback"), &PLAYBACKS.map(|s| tr(s).to_string()), Some(playback_index(play)), Id::MacroPlay);
             if let Playback::Times(n) = play {
                 if n > 1 {
-                    f.slider("Repeat count", "", 2, macros::TIMES_MAX as i32, 1, n as i32, |v| format!("{v} x"), Id::MacroTimes);
+                    f.slider(tr("Repeat count"), "", 2, macros::TIMES_MAX as i32, 1, n as i32, |v| format!("{v} x"), Id::MacroTimes);
                 }
             }
             if ui.macro_onboard == Some(true) {
-                f.note("The macro plays from the mouse's own memory, so it works without any software. While held repeats it until the button is released; Toggle starts and stops it; Sequence plays one step per press.");
+                f.note(tr("The macro plays from the mouse's own memory, so it works without any software. While held repeats it until the button is released; Toggle starts and stops it; Sequence plays one step per press."));
             } else {
-                f.note("This mouse has no macro memory, so the tray app plays the macro when the button is pressed (Synapse does the same for such a mouse): keep the tray running. The button sends one of the keys F13 to F24, which the tray turns into the macro. While held repeats it until the button is released; Toggle starts and stops it; Sequence plays one step per press.");
+                f.note(tr("This mouse has no macro memory, so the tray app plays the macro when the button is pressed (Synapse does the same for such a mouse): keep the tray running. The button sends one of the keys F13 to F24, which the tray turns into the macro. While held repeats it until the button is released; Toggle starts and stops it; Sequence plays one step per press."));
             }
         }
         CAT_LAUNCH => {
             match software_step(spec, &cfg.macros) {
-                Some((_, p)) => f.note(&format!("Starts {p} when the button is pressed. Click Program again to choose another one.")),
-                None => f.note("Choose the program in the dialog. The button then starts it, or opens the file, when pressed."),
+                Some((_, p)) => {
+                    f.note(&format_message("Starts {p} when the button is pressed. Click Program again to choose another one.", &[("p", p.to_string())]))
+                }
+                None => f.note(tr("Choose the program in the dialog. The button then starts it, or opens the file, when pressed.")),
             }
-            f.note("The tray app does the starting (the mouse sends one of the keys F13 to F24, which the tray turns into the launch), so keep it running. Windows shortcuts need no program: assign them as Keyboard keys, e.g. win+d.");
+            f.note(tr("The tray app does the starting (the mouse sends one of the keys F13 to F24, which the tray turns into the launch), so keep it running. Windows shortcuts need no program: assign them as Keyboard keys, e.g. win+d."));
         }
         CAT_TEXT => {
             let cur = software_step(spec, &cfg.macros).filter(|(k, _)| *k == "text").map(|(_, t)| t).unwrap_or_default();
-            f.edit("Text to type", "Press Enter to save", &cur, false, Id::TextEdit);
-            f.note("The tray app types the text when the button is pressed, as Unicode characters, so any keyboard layout and any character work. Keep the tray running.");
+            f.edit(tr("Text to type"), tr("Press Enter to save"), &cur, false, Id::TextEdit);
+            f.note(tr("The tray app types the text when the button is pressed, as Unicode characters, so any keyboard layout and any character work. Keep the tray running."));
         }
-        CAT_HYPERSHIFT => f.note("While this button is held, the Hypershift layer is active: all other buttons use their Hypershift assignment."),
-        CAT_DISABLED => f.note("The button does nothing."),
-        _ => f.note("The button's own function. Assignments are stored in the mouse (onboard profile 1), so they work without any software running."),
+        CAT_HYPERSHIFT => f.note(tr("While this button is held, the Hypershift layer is active: all other buttons use their Hypershift assignment.")),
+        CAT_DISABLED => f.note(tr("The button does nothing.")),
+        _ => f.note(tr("The button's own function. Assignments are stored in the mouse (onboard profile 1), so they work without any software running.")),
     }
 
     macros_section(ui, f);
@@ -1280,17 +1352,19 @@ fn customize(ui: &Ui, f: &mut Form) {
 /// The macro list with the recorder.
 fn macros_section(ui: &Ui, f: &mut Form) {
     let cfg = &ui.cfg;
-    f.section_icon("Macros", Some(Icon::Keyboard));
+    f.section_icon(tr("Macros"), Some(Icon::Keyboard));
     if ui.is_recording() {
-        f.note(&format!(
+        f.note(&format_message(
             "Recording for {} s: {} events so far. Press keys and mouse buttons (the delays between them are recorded too), then click Stop or press Esc.",
-            ui.rec_secs, ui.rec_count
+            &[("0", format!("{}", ui.rec_secs)), ("1", format!("{}", ui.rec_count))],
         ));
-        f.buttons(&[("Stop recording", Id::MacroStop, true)]);
+        f.buttons(&[(tr("Stop recording"), Id::MacroStop, true)]);
         return;
     }
     if cfg.macros.is_empty() {
-        f.note("No macros yet. Record one: every key and mouse button you press, with the pauses between them, is saved and can be bound to a button above.");
+        f.note(tr(
+            "No macros yet. Record one: every key and mouse button you press, with the pauses between them, is saved and can be bound to a button above.",
+        ));
     }
     for (i, m) in cfg.macros.iter().enumerate() {
         let events = m.events().unwrap_or_default();
@@ -1301,7 +1375,7 @@ fn macros_section(ui: &Ui, f: &mut Form) {
             sub.push_str("...");
         }
         if sub.is_empty() {
-            sub = "empty".into();
+            sub = tr("empty").into();
         }
         f.push(
             Id::SelectMacro(i),
@@ -1309,147 +1383,186 @@ fn macros_section(ui: &Ui, f: &mut Form) {
             f.y,
             f.w - 2 * PAD,
             44,
-            Kind::Row { title: format!("{}  ·  id {}  ·  {} bytes", m.name, m.id, bytes), sub, selected: ui.sel_macro == Some(i) },
+            Kind::Row {
+                title: format_message("{}  ·  id {}  ·  {} bytes", &[("0", m.name.clone()), ("1", m.id.to_string()), ("2", bytes.to_string())]),
+                sub,
+                selected: ui.sel_macro == Some(i),
+            },
         );
         f.y += 48;
     }
     f.gap(4);
     let has_sel = ui.sel_macro.is_some_and(|i| i < cfg.macros.len());
     f.buttons(&[
-        ("Record new macro", Id::MacroNew, true),
-        ("Record again", if has_sel { Id::MacroRecord } else { Id::None }, false),
-        ("Delete", if has_sel { Id::MacroDelete } else { Id::None }, false),
+        (tr("Record new macro"), Id::MacroNew, true),
+        (tr("Record again"), if has_sel { Id::MacroRecord } else { Id::None }, false),
+        (tr("Delete"), if has_sel { Id::MacroDelete } else { Id::None }, false),
     ]);
     if let Some(m) = ui.sel_macro.and_then(|i| cfg.macros.get(i)) {
-        f.edit("Name", "Press Enter to save", &m.name, false, Id::MacroName);
+        f.edit(tr("Name"), tr("Press Enter to save"), &m.name, false, Id::MacroName);
         let steps = m.events.join(", ");
-        f.note(&format!("Steps: {steps}"));
+        f.note(&format_message("Steps: {steps}", &[("steps", steps.to_string())]));
     }
     match (ui.macro_onboard, ui.macro_storage) {
-        (Some(true), Some(st)) => f.note(&format!("Macro memory in the mouse: {} of {} bytes free. Steps can also be edited in the config file ([[macros]]).", st.available, st.total)),
-        (Some(false), _) => f.note(&format!("This mouse has no macro memory, so macros are played by the tray app (like Synapse does for it); up to {} different bindings. Steps can also be edited in the config file ([[macros]]).", macros::MAX_SOFT_SLOTS)),
-        _ => f.note("Steps can also be edited in the config file ([[macros]])."),
+        (Some(true), Some(st)) => f.note(&format_message("Macro memory in the mouse: {} of {} bytes free. Steps can also be edited in the config file ([[macros]]).", &[("0", format!("{}", st.available)), ("1", format!("{}", st.total))])),
+        (Some(false), _) => f.note(&format_message("This mouse has no macro memory, so macros are played by the tray app (like Synapse does for it); up to {} different bindings. Steps can also be edited in the config file ([[macros]]).", &[("0", format!("{}", macros::MAX_SOFT_SLOTS))])),
+        _ => f.note(tr("Steps can also be edited in the config file ([[macros]]).")),
     }
 }
 
 /// Turbo toggle and rate slider under a mouse or keyboard assignment.
 fn turbo_controls(f: &mut Form, rate: Option<u8>) {
-    f.toggle("Turbo", "Repeat the function while the button is held", rate.is_some(), Id::Turbo);
+    f.toggle(tr("Turbo"), tr("Repeat the function while the button is held"), rate.is_some(), Id::Turbo);
     if let Some(n) = rate {
-        f.slider("Repeat rate", "", TURBO_MIN as i32, TURBO_MAX as i32, 1, n as i32, |v| format!("{v} / s"), Id::TurboRate);
+        f.slider(
+            tr("Repeat rate"),
+            "",
+            TURBO_MIN as i32,
+            TURBO_MAX as i32,
+            1,
+            n as i32,
+            |v| format_message("{v} / s", &[("v", format!("{}", v))]),
+            Id::TurboRate,
+        );
     }
 }
 
 fn app(ui: &Ui, f: &mut Form) {
     let cfg = &ui.cfg;
-    f.section_icon("Tray app", Some(Icon::Program));
-    f.toggle("Start at login", "Run the tray app (battery icon, in-game polling) when you sign in", ui.autostart, Id::Autostart);
+    f.section(tr("Interface language"));
+    f.chips(
+        tr("Language"),
+        tr("Changes immediately. Saved on this computer; mouse settings are unchanged."),
+        &["English".into(), "Русский".into()],
+        Some(usize::from(crate::i18n::is_russian())),
+        Id::Language,
+    );
+    f.section_icon(tr("Tray app"), Some(Icon::Program));
+    f.toggle(tr("Start at login"), tr("Run the tray app (battery icon, in-game polling) when you sign in"), ui.autostart, Id::Autostart);
     f.slider(
-        "Battery refresh",
-        "How often the tray icon reads the battery while you use the mouse",
+        tr("Battery refresh"),
+        tr("How often the tray icon reads the battery while you use the mouse"),
         10,
         300,
         10,
         cfg.tray.poll_seconds as i32,
-        |v| format!("{v} s"),
+        |v| format_message("{v} s", &[("v", format!("{}", v))]),
         Id::PollSeconds,
     );
     f.gap(4);
     f.buttons(&[
-        ("Open config file", Id::OpenConfig, false),
-        ("Re-import from mouse", Id::Reimport, false),
-        ("Re-apply everything", Id::Reapply, false),
-        ("Refresh", Id::Refresh, false),
+        (tr("Open config file"), Id::OpenConfig, false),
+        (tr("Re-import from mouse"), Id::Reimport, false),
+        (tr("Re-apply everything"), Id::Reapply, false),
+        (tr("Refresh"), Id::Refresh, false),
     ]);
-    f.note("Re-import rebuilds the config from what the mouse has stored. Re-apply writes every setting of the config to the mouse again.");
+    f.note(tr("Re-import rebuilds the config from what the mouse has stored. Re-apply writes every setting of the config to the mouse again."));
 
-    f.section_icon("Onboard profile", Some(Icon::Layers));
+    f.section_icon(tr("Onboard profile"), Some(Icon::Layers));
     let (stored, max) = ui.profiles.unwrap_or((1, 1));
     let slots: Vec<String> = (1..=max.clamp(1, 5)).map(|n| n.to_string()).collect();
     f.chips(
-        "Profile in use",
-        "Buttons and Dynamic Sensitivity are written to this onboard profile",
+        tr("Profile in use"),
+        tr("Buttons and Dynamic Sensitivity are written to this onboard profile"),
         &slots,
         Some((cfg.profile.active as usize).clamp(1, slots.len()) - 1),
         Id::Profile,
     );
     if max <= 1 {
-        f.note("This mouse reports a single onboard profile, so there is nothing to switch to. The selector is here for Razer mice that hold several.");
+        f.note(tr("This mouse reports a single onboard profile, so there is nothing to switch to. The selector is here for Razer mice that hold several."));
     } else {
-        f.note(&format!("The mouse holds {stored} of {max} profiles. Selecting an empty slot creates it and writes this config to it."));
+        f.note(&format_message(
+            "The mouse holds {stored} of {max} profiles. Selecting an empty slot creates it and writes this config to it.",
+            &[("stored", format!("{}", stored)), ("max", format!("{}", max))],
+        ));
     }
 
     if ui.wireless && ui.spec.pairing {
-        f.section_icon("Dongle pairing", Some(Icon::Link));
+        f.section_icon(tr("Dongle pairing"), Some(Icon::Link));
         match &ui.paired {
             Some(list) if !list.is_empty() => {
                 for d in list {
                     let state = match d.status {
-                        0 => "not connected",
-                        1 => "connected",
-                        _ => "state unknown",
+                        0 => tr("not connected"),
+                        1 => tr("connected"),
+                        _ => tr("state unknown"),
                     };
-                    f.info("Paired device", &format!("product id 0x{:04x}  ·  {state}", d.product_id));
+                    f.info(
+                        tr("Paired device"),
+                        &format_message("product id 0x{:04x}  ·  {state}", &[("0", format!("{:04x}", d.product_id)), ("state", state.to_string())]),
+                    );
                 }
             }
-            Some(_) => f.info("Paired device", "none reported"),
-            None => f.info("Paired device", "-"),
+            Some(_) => f.info(tr("Paired device"), tr("none reported")),
+            None => f.info(tr("Paired device"), "-"),
         }
         if ui.pairing_since.is_some() {
-            f.note("Pairing mode is on: switch the mouse off and on (or plug the dongle in next to it). A newly paired mouse shows up above.");
-            f.buttons(&[("Cancel pairing", Id::PairCancel, true)]);
+            f.note(tr("Pairing mode is on: switch the mouse off and on (or plug the dongle in next to it). A newly paired mouse shows up above."));
+            f.buttons(&[(tr("Cancel pairing"), Id::PairCancel, true)]);
         } else {
-            f.buttons(&[("Pair a device", Id::PairStart, true), (if ui.confirm_unpair { "Yes, unpair" } else { "Unpair this mouse" }, Id::Unpair, false)]);
+            f.buttons(&[
+                (tr("Pair a device"), Id::PairStart, true),
+                (if ui.confirm_unpair { tr("Yes, unpair") } else { tr("Unpair this mouse") }, Id::Unpair, false),
+            ]);
         }
         if let Some(on) = ui.auto_pair {
-            f.toggle("Auto-pairing", "Let the dongle pair with a compatible mouse by itself", on, Id::AutoPair);
+            f.toggle(tr("Auto-pairing"), tr("Let the dongle pair with a compatible mouse by itself"), on, Id::AutoPair);
         }
-        f.note("Same commands as Synapse's device pairing. Unpairing makes the dongle forget the mouse; it stops working until paired again, so use it only to move the mouse to another dongle.");
+        f.note(tr("Same commands as Synapse's device pairing. Unpairing makes the dongle forget the mouse; it stops working until paired again, so use it only to move the mouse to another dongle."));
     }
 
-    f.section_icon("Device", Some(Icon::Info));
+    f.section_icon(tr("Device"), Some(Icon::Info));
     let model = ui.spec.name.split(" (").next().unwrap_or(&ui.spec.name);
-    let link = if ui.wireless { "via its wireless dongle" } else { "wired" };
+    let link = if ui.wireless { tr("via its wireless dongle") } else { tr("wired") };
     let trust = if ui.spec.verified {
         ""
     } else if ui.cfg.device.allow_unverified.allows(ui.spec.product_id) {
-        "  ·  unverified, writes allowed on the Devices page"
+        tr("  ·  unverified, writes allowed on the Devices page")
     } else {
-        "  ·  unverified: read-only until writes are allowed on the Devices page"
+        tr("  ·  unverified: read-only until writes are allowed on the Devices page")
     };
     if ui.spec.is_placeholder() {
-        f.info("Mouse", "none opened yet");
+        f.info(tr("Mouse"), tr("none opened yet"));
     } else {
-        f.info("Mouse", &format!("{model}, {link} (product id 0x{:04x}){trust}", ui.spec.product_id));
+        f.info(
+            tr("Mouse"),
+            &format_message(
+                "{model}, {link} (product id 0x{:04x}){trust}",
+                &[("model", model.to_string()), ("link", link.to_string()), ("0", format!("{:04x}", ui.spec.product_id)), ("trust", trust.to_string())],
+            ),
+        );
     }
-    f.info("Mouse firmware", &ui.fw.map(|(a, b)| format!("{a}.{b}")).unwrap_or_else(|| "-".into()));
+    f.info(tr("Mouse firmware"), &ui.fw.map(|(a, b)| format!("{a}.{b}")).unwrap_or_else(|| "-".into()));
     if ui.wireless {
-        f.info("Dongle firmware", &ui.dongle_fw.map(|(a, b)| format!("{a}.{b}")).unwrap_or_else(|| "-".into()));
+        f.info(tr("Dongle firmware"), &ui.dongle_fw.map(|(a, b)| format!("{a}.{b}")).unwrap_or_else(|| "-".into()));
     }
-    f.info("Serial", ui.serial.as_deref().unwrap_or("-"));
-    f.info("Config file", &crate::config_path().to_string_lossy());
+    f.info(tr("Serial"), ui.serial.as_deref().unwrap_or("-"));
+    f.info(tr("Config file"), &crate::config_path().to_string_lossy());
     f.info(
-        "State",
+        tr("State"),
         if ui.pending {
-            "changes pending (mouse asleep)"
+            tr("changes pending (mouse asleep)")
         } else if ui.asleep {
-            "mouse asleep"
+            tr("mouse asleep")
         } else if ui.battery.is_some() {
-            "connected"
+            tr("connected")
         } else {
-            "not connected"
+            tr("not connected")
         },
     );
-    f.info("Version", &format!("freenapse {}", crate::VERSION));
-    f.info("Diagnostics", "after a crash, crash.txt in the config file's folder; freenapse --log records every exchange with the mouse in hid.log there");
+    f.info(tr("Version"), &format!("freenapse {}", crate::VERSION));
+    f.info(
+        tr("Diagnostics"),
+        tr("after a crash, crash.txt in the config file's folder; freenapse --log records every exchange with the mouse in hid.log there"),
+    );
 
-    f.section_icon("About", Some(Icon::Help));
-    f.note("freenapse replaces Razer Synapse 4 with two small native programs and no services. Every setting is kept in the mouse's onboard memory, so it stays the same on any computer. The Devices page lists every mouse freenapse knows and how far each one goes.");
-    f.link("Supported mice", "freenapse.app/devices", "https://freenapse.app/devices/", "every mouse and how far freenapse goes with it");
-    f.link("Website", "freenapse.app", "https://freenapse.app", "downloads, changelog and guides");
-    f.link("Source code", "github.com/MatthewSaintBull/freenapse", "https://github.com/MatthewSaintBull/freenapse", "");
-    f.info("License", "MIT, by MatthewSaintbull. Not affiliated with Razer Inc.");
-    f.note("Esc closes this window; the tray icon stays.");
+    f.section_icon(tr("About"), Some(Icon::Help));
+    f.note(tr("freenapse replaces Razer Synapse 4 with two small native programs and no services. Every setting is kept in the mouse's onboard memory, so it stays the same on any computer. The Devices page lists every mouse freenapse knows and how far each one goes."));
+    f.link(tr("Supported mice"), "freenapse.app/devices", "https://freenapse.app/devices/", tr("every mouse and how far freenapse goes with it"));
+    f.link(tr("Website"), "freenapse.app", "https://freenapse.app", tr("downloads, changelog and guides"));
+    f.link(tr("Source code"), "github.com/MatthewSaintBull/freenapse", "https://github.com/MatthewSaintBull/freenapse", "");
+    f.info(tr("License"), tr("MIT, by MatthewSaintbull. Not affiliated with Razer Inc."));
+    f.note(tr("Esc closes this window; the tray icon stays."));
 }
 
 /// Rows an owner has partly tested (reads and some writes), short of verified.
@@ -1486,18 +1599,18 @@ fn device_models(st: Status) -> Vec<(&'static str, Vec<&'static DeviceSpec>)> {
 
 /// "0x00C0 wired, 0x00C1 wireless  ·  35000 DPI  ·  125-8000 Hz  ·  7 buttons"
 fn device_note(rows: &[&DeviceSpec]) -> String {
-    let ids: Vec<String> = rows.iter().map(|d| format!("0x{:04X} {}", d.product_id, if d.wireless { "wireless" } else { "wired" })).collect();
+    let ids: Vec<String> = rows.iter().map(|d| format!("0x{:04X} {}", d.product_id, if d.wireless { tr("wireless") } else { tr("wired") })).collect();
     let dpi = rows.iter().map(|d| d.dpi_max).max().unwrap_or(0);
     let hz = rows.iter().flat_map(|d| d.polling_rates.iter().copied()).max().unwrap_or(1000);
-    let mut parts = vec![ids.join(", "), format!("{dpi} DPI"), format!("125-{hz} Hz")];
+    let mut parts = vec![ids.join(", "), format!("{dpi} DPI"), format_message("125-{hz} Hz", &[("hz", format!("{}", hz))])];
     if device_status(rows[0]) != Status::ReadOnly {
-        parts.push(format!("{} buttons", rows[0].buttons.len()));
+        parts.push(format_message("{} buttons", &[("0", format!("{}", rows[0].buttons.len()))]));
     }
     if !rows[0].lighting.is_empty() {
-        parts.push("lighting".into());
+        parts.push(tr("lighting").into());
     }
     if !rows.iter().any(|d| d.battery) {
-        parts.push("no battery".into());
+        parts.push(tr("no battery").into());
     }
     parts.join("  \u{b7}  ")
 }
@@ -1506,44 +1619,46 @@ fn device_note(rows: &[&DeviceSpec]) -> String {
 fn devices(ui: &Ui, f: &mut Form) {
     let here = |rows: &[&DeviceSpec]| ui.battery.is_some() && rows.iter().any(|d| d.product_id == ui.spec.product_id);
 
-    f.section_icon("Connected", Some(Icon::Mouse));
+    f.section_icon(tr("Connected"), Some(Icon::Mouse));
     if ui.battery.is_some() {
         let model = ui.spec.name.split(" (").next().unwrap_or(&ui.spec.name);
         let allowed = ui.cfg.device.allow_unverified.allows(ui.spec.product_id);
         let state = match (ui.spec.verified, allowed) {
-            (true, _) => "verified, every setting is written",
-            (false, true) => "not verified: writes allowed by you, for testing",
-            (false, false) => "not verified: read-only",
+            (true, _) => tr("verified, every setting is written"),
+            (false, true) => tr("not verified: writes allowed by you, for testing"),
+            (false, false) => tr("not verified: read-only"),
         };
-        f.info("Mouse", &format!("{model} (product id 0x{:04x})  \u{b7}  {state}", ui.spec.product_id));
+        f.info(tr("Mouse"), &format!("{model} (product id 0x{:04x})  \u{b7}  {state}", ui.spec.product_id));
     } else {
-        f.info("Mouse", "none connected");
+        f.info(tr("Mouse"), tr("none connected"));
     }
     // The owner's opt-in, per product id ([device] allow_unverified in the config file).
     if !ui.spec.verified && !ui.spec.is_placeholder() {
         let allowed = ui.cfg.device.allow_unverified.allows(ui.spec.product_id);
         let sub = if allowed {
-            "On: changes you make here, in the tray and with the CLI are written to this mouse"
+            tr("On: changes you make here, in the tray and with the CLI are written to this mouse")
         } else {
-            "Off: freenapse only reads this mouse. Switch on to test writes on it, at your own risk"
+            tr("Off: freenapse only reads this mouse. Switch on to test writes on it, at your own risk")
         };
-        f.toggle("Allow writes to this mouse", sub, allowed, Id::AllowUnverified);
-        f.note("This applies to this model only (its product id); any other unverified mouse stays read-only. After testing, please report what the mouse accepted and refused in a \"New mouse\" issue so it can be marked verified.");
+        f.toggle(tr("Allow writes to this mouse"), sub, allowed, Id::AllowUnverified);
+        f.note(tr("This applies to this model only (its product id); any other unverified mouse stays read-only. After testing, please report what the mouse accepted and refused in a \"New mouse\" issue so it can be marked verified."));
     }
 
     let groups: [(&str, Icon, Status, &str); 3] = [
-        ("Verified", Icon::Check, Status::Verified, "Tested write by write on the mouse and read back. freenapse writes to these without asking."),
+        (tr("Verified"), Icon::Check, Status::Verified, tr("Tested write by write on the mouse and read back. freenapse writes to these without asking.")),
         (
-            "Being tested",
+            tr("Being tested"),
             Icon::Warning,
             Status::Testing,
-            "An owner has read back part of the settings. Writes need the owner's opt-in: the switch above with the mouse connected.",
+            tr("An owner has read back part of the settings. Writes need the owner's opt-in: the switch above with the mouse connected."),
         ),
         (
-            "Read-only",
+            tr("Read-only"),
             Icon::Info,
             Status::ReadOnly,
-            "Product id, polling command and DPI ceiling are known; status and probe work, every write is refused until its owner allows them with the switch above to test the mouse.",
+            tr(
+                "Product id, polling command and DPI ceiling are known; status and probe work, every write is refused until its owner allows them with the switch above to test the mouse.",
+            ),
         ),
     ];
     for (title, icon, st, text) in groups {
@@ -1562,93 +1677,97 @@ fn devices(ui: &Ui, f: &mut Form) {
         }
     }
 
-    f.section_icon("Any other Razer mouse", Some(Icon::Help));
-    f.note("It opens read-only with the classic polling command and a 30000 DPI ceiling assumed. To add it: run freenapse probe, paste the output into a \"New mouse\" issue on GitHub, then test the writes and send its row of src/device.rs (CONTRIBUTING.md has the steps).");
-    f.link("Same list online", "freenapse.app/devices", "https://freenapse.app/devices/", "");
-    f.link("New mouse issue", "github.com/MatthewSaintBull/freenapse/issues", "https://github.com/MatthewSaintBull/freenapse/issues/new/choose", "");
+    f.section_icon(tr("Any other Razer mouse"), Some(Icon::Help));
+    f.note(tr("It opens read-only with the classic polling command and a 30000 DPI ceiling assumed. To add it: run freenapse probe, paste the output into a \"New mouse\" issue on GitHub, then test the writes and send its row of src/device.rs (CONTRIBUTING.md has the steps)."));
+    f.link(tr("Same list online"), "freenapse.app/devices", "https://freenapse.app/devices/", "");
+    f.link(tr("New mouse issue"), "github.com/MatthewSaintBull/freenapse/issues", "https://github.com/MatthewSaintBull/freenapse/issues/new/choose", "");
 }
 
 /// Feature status and release roadmap (same content as ROADMAP.md).
 fn roadmap(f: &mut Form) {
     use Status::*;
-    f.section_icon("Feature status", Some(Icon::Flag));
-    f.note("What freenapse does today compared with Razer Synapse 4. Done is verified on the mouse; Partial works with limits; Planned is on the list; No is out of scope.");
+    f.section_icon(tr("Feature status"), Some(Icon::Flag));
+    f.note(tr("What freenapse does today compared with Razer Synapse 4. Done is verified on the mouse; Partial works with limits; Planned is on the list; No is out of scope."));
 
-    f.section("Performance");
-    f.status(Done, "DPI stages and active stage", "up to 5 stages, CLI, config and this window");
-    f.status(Done, "Live DPI", "from 100 up to the mouse's maximum (20000 to 45000 by model), 1 DPI steps");
-    f.status(Done, "Independent X/Y DPI", "CLI, config (y_stages) and the X/Y toggle above");
-    f.status(Done, "Polling rate 125..8000 Hz", "8000 needs the HyperPolling dongle");
-    f.status(Done, "In-game polling rate", "while a game with a profile is in the foreground");
-    f.status(Done, "Sensor rotation", "angle tune -30..30 degrees");
-    f.status(Done, "Dynamic Sensitivity", "Classic / Natural / Jump presets and a custom curve editor, stored onboard");
-    f.status(Never, "Sensitivity Matcher", "software-only Synapse helper; set the DPI you want");
+    f.section(tr("Performance"));
+    f.status(Done, tr("DPI stages and active stage"), tr("up to 5 stages, CLI, config and this window"));
+    f.status(Done, tr("Live DPI"), tr("from 100 up to the mouse's maximum (20000 to 45000 by model), 1 DPI steps"));
+    f.status(Done, tr("Independent X/Y DPI"), tr("CLI, config (y_stages) and the X/Y toggle above"));
+    f.status(Done, tr("Polling rate 125..8000 Hz"), tr("8000 needs the HyperPolling dongle"));
+    f.status(Done, tr("In-game polling rate"), tr("while a game with a profile is in the foreground"));
+    f.status(Done, tr("Sensor rotation"), tr("angle tune -30..30 degrees"));
+    f.status(Done, tr("Dynamic Sensitivity"), tr("Classic / Natural / Jump presets and a custom curve editor, stored onboard"));
+    f.status(Never, tr("Sensitivity Matcher"), tr("software-only Synapse helper; set the DPI you want"));
 
-    f.section("Calibration");
-    f.status(Done, "Smart Tracking 1/2/3 mm", "");
-    f.status(Done, "Asymmetric cut-off", "lift-off 2..26 and landing 1..25, written in the same sequence Synapse uses; mice with the Focus Pro tracking page");
-    f.status(
-        Never,
-        "Surface calibration, mouse-mat presets",
-        "only tried on the Viper V3 Pro, where Synapse offers none and the firmware refuses the commands",
-    );
-    f.status(Partial, "Read back current calibration", "the asymmetric levels cannot be read, so \"Keep current\" leaves them as they are");
-
-    f.section("Power");
-    f.status(Done, "Battery level and charging", "tray icon, window header, CLI");
-    f.status(Done, "Low battery notification", "threshold in config and window");
-    f.status(Done, "Idle sleep timer", "1..15 minutes");
-    f.status(Done, "Low power mode threshold", "5..100 %; the firmware ignores it at 2000 Hz and above, like Synapse");
-    f.status(Done, "Dongle LED mode", "HyperPolling dongle");
-
-    f.section("Customize");
-    f.status(Done, "Button remapping", "every button of the mouse's layout, normal and Hypershift layer, onboard");
-    f.status(Done, "Button functions", "mouse, keyboard with modifiers, media, DPI stage / cycle, Hypershift, disabled");
-    f.status(Done, "Double-click, turbo, system keys", "double click, turbo with a repeat rate, sleep / power / wake");
-    f.status(
-        Partial,
-        "Profile switch button",
-        "the profile functions can be bound to any button; they only do something on a mouse that holds several onboard profiles",
-    );
-    f.status(Done, "Macros", "record here or write steps in the config; once / N times / held / toggle / sequence. Stored onboard when the mouse has macro memory, otherwise played by the tray app, like Synapse does");
+    f.section(tr("Calibration"));
+    f.status(Done, tr("Smart Tracking 1/2/3 mm"), "");
     f.status(
         Done,
-        "Program and Text buttons",
-        "start a program or open a file / URL, type a text; played by the tray app like macros. Windows shortcuts are plain Keyboard keys (win+d)",
+        tr("Asymmetric cut-off"),
+        tr("lift-off 2..26 and landing 1..25, written in the same sequence Synapse uses; mice with the Focus Pro tracking page"),
+    );
+    f.status(
+        Never,
+        tr("Surface calibration, mouse-mat presets"),
+        tr("only tried on the Viper V3 Pro, where Synapse offers none and the firmware refuses the commands"),
+    );
+    f.status(Partial, tr("Read back current calibration"), tr("the asymmetric levels cannot be read, so \"Keep current\" leaves them as they are"));
+
+    f.section(tr("Power"));
+    f.status(Done, tr("Battery level and charging"), tr("tray icon, window header, CLI"));
+    f.status(Done, tr("Low battery notification"), tr("threshold in config and window"));
+    f.status(Done, tr("Idle sleep timer"), tr("1..15 minutes"));
+    f.status(Done, tr("Low power mode threshold"), tr("5..100 %; the firmware ignores it at 2000 Hz and above, like Synapse"));
+    f.status(Done, tr("Dongle LED mode"), tr("HyperPolling dongle"));
+
+    f.section(tr("Customize"));
+    f.status(Done, tr("Button remapping"), tr("every button of the mouse's layout, normal and Hypershift layer, onboard"));
+    f.status(Done, tr("Button functions"), tr("mouse, keyboard with modifiers, media, DPI stage / cycle, Hypershift, disabled"));
+    f.status(Done, tr("Double-click, turbo, system keys"), tr("double click, turbo with a repeat rate, sleep / power / wake"));
+    f.status(
+        Partial,
+        tr("Profile switch button"),
+        tr("the profile functions can be bound to any button; they only do something on a mouse that holds several onboard profiles"),
+    );
+    f.status(Done, tr("Macros"), tr("record here or write steps in the config; once / N times / held / toggle / sequence. Stored onboard when the mouse has macro memory, otherwise played by the tray app, like Synapse does"));
+    f.status(
+        Done,
+        tr("Program and Text buttons"),
+        tr("start a program or open a file / URL, type a text; played by the tray app like macros. Windows shortcuts are plain Keyboard keys (win+d)"),
     );
 
-    f.section("App and device");
-    f.status(Done, "Settings window, immediate apply", "pending while the mouse sleeps, written when it wakes");
-    f.status(Done, "Tray icon", "battery, DPI stage, polling rate menu");
-    f.status(Done, "Config file, import, re-apply", "%APPDATA%\\freenapse\\config.toml");
-    f.status(Done, "Start at login", "registry Run key");
-    f.status(Done, "Firmware and serial numbers", "mouse and dongle");
-    f.status(Done, "Onboard profile selection", "config, CLI and the gear page; a mouse that reports one profile accepts only 1");
-    f.status(Done, "Per-game profiles", "DPI stage, polling rate and button layout per game, switched by the tray app");
-    f.status(Done, "Game library", "Steam, Epic, GOG, EA app, Battle.net, Riot, Ubisoft, Rockstar, Xbox; any other program by file dialog");
-    f.status(Done, "Dongle pairing", "pair, cancel, unpair and auto-pairing from the gear page and the CLI");
-    f.status(Todo, "Bluetooth", "no verified mouse uses it yet; kept for the ones that do");
-    f.status(Partial, "Other Razer mice", "a device table decides what each model accepts: verified, being tested or read-only, see the Devices page");
-    f.status(Never, "Firmware update", "use Razer's updater once if you need it");
-    f.status(Partial, "Chroma lighting", "off, static, breathing and spectrum per zone on mice with LEDs (Basilisk V2); no wave or per-key frames");
-    f.status(Never, "Account, cloud", "telemetry too; by design");
+    f.section(tr("App and device"));
+    f.status(Done, tr("Settings window, immediate apply"), tr("pending while the mouse sleeps, written when it wakes"));
+    f.status(Done, tr("Tray icon"), tr("battery, DPI stage, polling rate menu"));
+    f.status(Done, tr("Config file, import, re-apply"), "%APPDATA%\\freenapse\\config.toml");
+    f.status(Done, tr("Start at login"), tr("registry Run key"));
+    f.status(Done, tr("Firmware and serial numbers"), tr("mouse and dongle"));
+    f.status(Done, tr("Onboard profile selection"), tr("config, CLI and the gear page; a mouse that reports one profile accepts only 1"));
+    f.status(Done, tr("Per-game profiles"), tr("DPI stage, polling rate and button layout per game, switched by the tray app"));
+    f.status(Done, tr("Game library"), tr("Steam, Epic, GOG, EA app, Battle.net, Riot, Ubisoft, Rockstar, Xbox; any other program by file dialog"));
+    f.status(Done, tr("Dongle pairing"), tr("pair, cancel, unpair and auto-pairing from the gear page and the CLI"));
+    f.status(Todo, "Bluetooth", tr("no verified mouse uses it yet; kept for the ones that do"));
+    f.status(Partial, tr("Other Razer mice"), tr("a device table decides what each model accepts: verified, being tested or read-only, see the Devices page"));
+    f.status(Never, tr("Firmware update"), tr("use Razer's updater once if you need it"));
+    f.status(Partial, tr("Chroma lighting"), tr("off, static, breathing and spectrum per zone on mice with LEDs (Basilisk V2); no wave or per-key frames"));
+    f.status(Never, tr("Account, cloud"), tr("telemetry too; by design"));
 
-    f.section_icon("Next release: done", Some(Icon::Checklist));
-    f.bullet(ACCENT, "Macros: record on the Customize tab (keys, mouse buttons, wheel, delays) and bind with the five playback options. On a mouse without macro memory the tray app plays them from an F13..F24 key, as Synapse does; verified: slot key read back from the mouse, key press played the macro.");
-    f.bullet(ACCENT, "Per-game profiles: DPI stage, polling rate and a button layout per program; verified: polling and buttons switched 2 s after Notepad took the foreground and came back after it closed.");
-    f.bullet(ACCENT, "Dongle pairing: pair, cancel, unpair on the gear page and in the CLI; verified: paired list, pairing mode start and cancel (unpair not run on purpose; auto-pairing not supported by this dongle).");
+    f.section_icon(tr("Next release: done"), Some(Icon::Checklist));
+    f.bullet(ACCENT, tr("Macros: record on the Customize tab (keys, mouse buttons, wheel, delays) and bind with the five playback options. On a mouse without macro memory the tray app plays them from an F13..F24 key, as Synapse does; verified: slot key read back from the mouse, key press played the macro."));
+    f.bullet(ACCENT, tr("Per-game profiles: DPI stage, polling rate and a button layout per program; verified: polling and buttons switched 2 s after Notepad took the foreground and came back after it closed."));
+    f.bullet(ACCENT, tr("Dongle pairing: pair, cancel, unpair on the gear page and in the CLI; verified: paired list, pairing mode start and cancel (unpair not run on purpose; auto-pairing not supported by this dongle)."));
 
-    f.section("Previous release");
-    f.bullet(MUTED, "Double-click, turbo and system keys; Dynamic Sensitivity with a curve editor; independent X/Y DPI; onboard profile selection; Calibration tab rebuilt on Synapse's engine for the Focus Pro tracking page.");
+    f.section(tr("Previous release"));
+    f.bullet(MUTED, tr("Double-click, turbo and system keys; Dynamic Sensitivity with a curve editor; independent X/Y DPI; onboard profile selection; Calibration tab rebuilt on Synapse's engine for the Focus Pro tracking page."));
 
-    f.section_icon("Later", Some(Icon::Checklist));
-    f.bullet(BLUE, "Program and Text buttons: start a program or type a text with a button; the tray app plays them like macros. Hot-plug and wake-up reconnect, the config file re-applied when edited, and a once-a-day update notice.");
-    f.bullet(BLUE, "A product table so other Razer mice sharing this protocol can be added without code changes.");
-    f.bullet(BLUE, "Single-file signed download.");
-    f.bullet(MUTED, "Bluetooth connection support for mice that have it.");
+    f.section_icon(tr("Later"), Some(Icon::Checklist));
+    f.bullet(BLUE, tr("Program and Text buttons: start a program or type a text with a button; the tray app plays them like macros. Hot-plug and wake-up reconnect, the config file re-applied when edited, and a once-a-day update notice."));
+    f.bullet(BLUE, tr("A product table so other Razer mice sharing this protocol can be added without code changes."));
+    f.bullet(BLUE, tr("Single-file signed download."));
+    f.bullet(MUTED, tr("Bluetooth connection support for mice that have it."));
 
-    f.section("Not planned");
-    f.note("Razer account, cloud profile sync, telemetry, firmware updates and Sensitivity Matcher. The point of freenapse is to do without them.");
+    f.section(tr("Not planned"));
+    f.note(tr("Razer account, cloud profile sync, telemetry, firmware updates and Sensitivity Matcher. The point of freenapse is to do without them."));
 }
 
 // ----------------------------------------------------------------------
@@ -1823,24 +1942,27 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
         let end = POINT { x: if left_side { anchor.x - s(22) } else { anchor.x + s(22) }, y: anchor.y };
         polyline(dc, &[anchor, end], col, s(1));
         circle(dc, anchor.x, anchor.y, s(3), Some(col), None);
-        text(dc, &rect(lx, anchor.y - s(9), tw + s(4), s(18)), text_, ui.fonts().small, col, DT_ROW);
+        let width = (tw + s(4)).min((r.right - lx - s(4)).max(s(20)));
+        let wraps = tw > width;
+        let (height, flags) = if wraps { (s(36), DT_LEFT_ | DT_WORDBREAK_ | DT_NOPREFIX_) } else { (s(18), DT_ROW) };
+        text(dc, &rect(lx, anchor.y - height / 2, width, height), text_, ui.fonts().small, col, flags);
     };
     // Left side: the left button and the two side buttons. Right side: wheel and right button.
-    label(0, "Left click", POINT { x: dx(l + 4), y: dy(g.top + g.h * 24 / 100) }, true);
-    label(4, "Forward", POINT { x: dx(l - 4), y: dy(g.top + g.h * 40 / 100) }, true);
-    label(3, "Back", POINT { x: dx(l - 4), y: dy(g.top + g.h * 54 / 100) }, true);
+    label(0, tr("Left click"), POINT { x: dx(l + 4), y: dy(g.top + g.h * 24 / 100) }, true);
+    label(4, tr("Forward"), POINT { x: dx(l - 4), y: dy(g.top + g.h * 40 / 100) }, true);
+    label(3, tr("Back"), POINT { x: dx(l - 4), y: dy(g.top + g.h * 54 / 100) }, true);
     if let Some(i) = scroll_up {
-        label(i, "Scroll up", POINT { x: dx(g.cx + 6), y: dy(wheel_y - 10) }, false);
+        label(i, tr("Scroll up"), POINT { x: dx(g.cx + 6), y: dy(wheel_y - 10) }, false);
     }
-    label(2, "Middle click", POINT { x: dx(g.cx + wheel_w / 2), y: dy(wheel_y + wheel_h / 2) }, false);
+    label(2, tr("Middle click"), POINT { x: dx(g.cx + wheel_w / 2), y: dy(wheel_y + wheel_h / 2) }, false);
     if let Some(i) = scroll_down {
-        label(i, "Scroll down", POINT { x: dx(g.cx + 6), y: dy(wheel_y + wheel_h + 10) }, false);
+        label(i, tr("Scroll down"), POINT { x: dx(g.cx + 6), y: dy(wheel_y + wheel_h + 10) }, false);
     }
     // With buttons on the right flank the right click's label moves up, level with the left click's,
     // and the flank's labels mirror Forward and Back.
     let flank = ui.buttons().iter().any(|b| b.name == "right-front" || b.name == "right-rear");
-    label(1, "Right click", POINT { x: dx(rt - 6), y: dy(g.top + g.h * if flank { 24 } else { 38 } / 100) }, false);
-    for (name, text_, frac) in [("right-front", "Right front", 40), ("right-rear", "Right rear", 54)] {
+    label(1, tr("Right click"), POINT { x: dx(rt - 6), y: dy(g.top + g.h * if flank { 24 } else { 38 } / 100) }, false);
+    for (name, text_, frac) in [("right-front", tr("Right front"), 40), ("right-rear", tr("Right rear"), 54)] {
         if let Some(i) = ui.buttons().iter().position(|b| b.name == name) {
             label(i, text_, POINT { x: dx(rt + 4), y: dy(g.top + g.h * frac / 100) }, false);
         }
