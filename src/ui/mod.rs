@@ -499,6 +499,33 @@ enum Write {
     Pair(PairAct),
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum SaveNotice {
+    Headline(&'static str),
+    Detail(&'static str),
+}
+
+// Select the notice shape from the operation, never from translated text.
+fn successful_write_notice(write: Write, macro_onboard: Option<bool>) -> SaveNotice {
+    match write {
+        Write::Stages => SaveNotice::Detail(tr("DPI saved to the mouse")),
+        Write::Polling => SaveNotice::Detail(tr("Polling rate saved to the mouse")),
+        Write::Tracking => SaveNotice::Detail(tr("Tracking settings saved to the mouse")),
+        Write::Accel => SaveNotice::Detail(tr("Dynamic Sensitivity saved to the mouse")),
+        Write::Lighting => SaveNotice::Detail(tr("Lighting saved to the mouse")),
+        Write::Profile => SaveNotice::Detail(tr("Onboard profile selected and the config written to it")),
+        Write::Button(..) => SaveNotice::Detail(tr("Button assignment saved to the mouse")),
+        Write::Macro(_) if macro_onboard == Some(true) => SaveNotice::Detail(tr("Macro stored in the mouse")),
+        Write::Macro(_) => SaveNotice::Detail(tr("Macro saved; the tray app plays it when its button is pressed")),
+        Write::MacroDelete(_) => SaveNotice::Headline(tr("Macro deleted")),
+        Write::Pair(PairAct::Start) => SaveNotice::Headline(tr("Dongle in pairing mode: switch the mouse off and on next to it")),
+        Write::Pair(PairAct::Cancel) => SaveNotice::Headline(tr("Pairing mode cancelled")),
+        Write::Pair(PairAct::Unpair) => SaveNotice::Headline(tr("Unpaired. Use \"Pair a device\" to pair the mouse again")),
+        Write::Pair(PairAct::Auto(_)) => SaveNotice::Headline(tr("Auto-pairing setting saved to the dongle")),
+        _ => SaveNotice::Headline(tr("Saved to the mouse")),
+    }
+}
+
 /// The banner over the bottom of the content: what happened to the last change.
 /// The colour says how it went (ACCENT saved, WARN waiting, ERR not saved).
 struct Notice {
@@ -2506,7 +2533,7 @@ impl Ui {
         self.scanning = false;
         if manual {
             let n = self.library.len();
-            self.set_status(&format_message("Found {n} installed game{}", &[("n", n.to_string()), ("0", (if n == 1 { "" } else { "s" }).to_string())]), ACCENT);
+            self.set_status(&format_message("Installed games found: {n}", &[("n", n.to_string())]), ACCENT);
         }
         self.layout();
         InvalidateRect(self.hwnd, ptr::null(), 0);
@@ -2603,7 +2630,7 @@ impl Ui {
         CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
         let mut file = [0u16; 1024];
         let filter: Vec<u16> = filter.encode_utf16().collect();
-        let title = wide(tr(title));
+        let title = wide(title);
         let mut ofn: OPENFILENAMEW = mem::zeroed();
         ofn.lStructSize = mem::size_of::<OPENFILENAMEW>() as u32;
         ofn.hwndOwner = self.hwnd;
@@ -3040,17 +3067,17 @@ impl Ui {
                 if on {
                     // Switching on asks first, in a dialog nobody can miss; Cancel is the default.
                     let model = self.spec.name.split(" (").next().unwrap_or(&self.spec.name).to_string();
-                    let text = format!(
+                    let text = format_message(
                         "Nobody has confirmed writes on the {model} (product id 0x{:04x}) yet.\n\n\
                          If you continue, freenapse sends the changes you make to this mouse. A setting the mouse \
                          takes the wrong way may have to be put back with Razer Synapse.\n\n\
                          Allow writes to this mouse, at your own risk?",
-                        self.spec.product_id
+                        &[("model", model), ("0", format!("{:04x}", self.spec.product_id))],
                     );
                     let answer = MessageBoxW(
                         self.hwnd,
                         wide(&text).as_ptr(),
-                        wide("Allow writes to an unverified mouse").as_ptr(),
+                        wide(tr("Allow writes to an unverified mouse")).as_ptr(),
                         MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2,
                     );
                     if answer != IDOK {
@@ -3174,7 +3201,7 @@ impl Ui {
                 Write::None
             }
             Id::Language => {
-                let language = if v == 1 { crate::i18n::Language::Russian } else { crate::i18n::Language::English };
+                let Some(language) = usize::try_from(v).ok().and_then(|index| crate::i18n::Language::ALL.get(index)).copied() else { return };
                 if let Err(e) = crate::i18n::save_language(language) {
                     self.set_status(&e, ERR);
                     self.repaint();
@@ -3493,33 +3520,9 @@ impl Ui {
             Ok(()) => {
                 self.connected = true;
                 self.asleep = false;
-                let msg = match write {
-                    Write::Stages => "DPI saved to the mouse",
-                    Write::Polling => "Polling rate saved to the mouse",
-                    Write::Tracking => "Tracking settings saved to the mouse",
-                    Write::Accel => "Dynamic Sensitivity saved to the mouse",
-                    Write::Lighting => "Lighting saved to the mouse",
-                    Write::Profile => "Onboard profile selected and the config written to it",
-                    Write::Button(..) => "Button assignment saved to the mouse",
-                    Write::Macro(_) => {
-                        if self.macro_onboard == Some(true) {
-                            "Macro stored in the mouse"
-                        } else {
-                            "Macro saved; the tray app plays it when its button is pressed"
-                        }
-                    }
-                    Write::MacroDelete(_) => "Macro deleted",
-                    Write::Pair(PairAct::Start) => "Dongle in pairing mode: switch the mouse off and on next to it",
-                    Write::Pair(PairAct::Cancel) => "Pairing mode cancelled",
-                    Write::Pair(PairAct::Unpair) => "Unpaired. Use \"Pair a device\" to pair the mouse again",
-                    Write::Pair(PairAct::Auto(_)) => tr("Auto-pairing setting saved to the dongle"),
-                    _ => tr("Saved to the mouse"),
-                };
-                // Pairing steps and the plain message are their own headline.
-                if matches!(write, Write::Pair(_) | Write::MacroDelete(_)) || msg == "Saved to the mouse" {
-                    self.set_status(msg, ACCENT);
-                } else {
-                    self.set_notice(tr("Saved to the mouse"), msg, ACCENT);
+                match successful_write_notice(write, self.macro_onboard) {
+                    SaveNotice::Headline(message) => self.set_status(message, ACCENT),
+                    SaveNotice::Detail(message) => self.set_notice(tr("Saved to the mouse"), message, ACCENT),
                 }
                 true
             }
@@ -3539,8 +3542,8 @@ impl Ui {
                 self.pending = false;
                 self.set_notice(
                     tr("Not saved to the mouse"),
-                    "This mouse is not verified, so freenapse only reads it. Your change is in the config file, not in the mouse. \
-                     To write it, switch on \"Allow writes to this mouse\" on the Devices page.",
+                    tr("This mouse is not verified, so freenapse only reads it. Your change is in the config file, not in the mouse. \
+                     To write it, switch on \"Allow writes to this mouse\" on the Devices page."),
                     ERR,
                 );
                 false
@@ -3675,8 +3678,29 @@ impl Ui {
 }
 
 #[cfg(test)]
+pub(crate) fn dynamic_translation_keys() -> Vec<(&'static str, Vec<&'static str>)> {
+    pages::dynamic_translation_keys()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_notice_shape_is_selected_by_operation() {
+        for write in [Write::None, Write::Idle, Write::LowBattery, Write::Rotation, Write::DongleLed] {
+            assert_eq!(successful_write_notice(write, None), SaveNotice::Headline(tr("Saved to the mouse")));
+        }
+        for write in
+            [Write::Pair(PairAct::Start), Write::Pair(PairAct::Cancel), Write::Pair(PairAct::Unpair), Write::Pair(PairAct::Auto(true)), Write::MacroDelete(1)]
+        {
+            assert!(matches!(successful_write_notice(write, None), SaveNotice::Headline(_)));
+        }
+        for write in [Write::Stages, Write::Polling, Write::Tracking, Write::Accel, Write::Lighting, Write::Profile, Write::Button(1, false), Write::Macro(1)] {
+            assert!(matches!(successful_write_notice(write, None), SaveNotice::Detail(message) if message != tr("Saved to the mouse")));
+        }
+        assert_ne!(successful_write_notice(Write::Macro(1), Some(true)), successful_write_notice(Write::Macro(1), Some(false)));
+    }
 
     #[test]
     fn rejected_writes_are_not_sleep_failures() {
