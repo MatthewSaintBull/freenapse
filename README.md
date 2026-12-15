@@ -29,7 +29,7 @@ writes only to the rows an owner of that mouse has verified:
 | **Viper V2 Pro**, wired or through its bundled receiver | verified |
 | **Viper 8KHz** (with the two buttons on its right flank) | verified |
 | DeathAdder V3 Pro, wired | being tested by its owner |
-| DeathAdder V4 Pro, DeathAdder V3, Viper V3 HyperSpeed, Viper Mini SE, Cobra Pro, Basilisk V3 Pro through the HyperSpeed dongle | listed, read-only until an owner confirms them |
+| DeathAdder V4 Pro, DeathAdder V3, Viper V3 HyperSpeed, Viper Mini SE, Cobra Pro, Naga V2 HyperSpeed, Basilisk V3 Pro through the HyperSpeed dongle | listed, read-only until an owner confirms them |
 | Any other Razer mouse | opens read-only |
 
 The full table is under [Supported mice](FEATURES.md#supported-mice) and on

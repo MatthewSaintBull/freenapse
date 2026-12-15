@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- The Razer Naga V2 HyperSpeed is in the device table: product id 0x00B4
+  through its receiver, from the probe its owner posted (issue 12). Classic
+  polling (125, 500, 1000 Hz), 30000 DPI, no macro memory, one onboard
+  profile, no angle or Dynamic Sensitivity controls, and its settings in
+  `config-naga-v2-hyperspeed.toml`. The row stays read-only until an owner
+  confirms writes with the "Allow writes to this mouse" switch.
+- Its 21 buttons can be assigned: the three clicks, the wheel and its tilts,
+  the two buttons beside the left click (`dpi-up`, `dpi-down`) and the twelve
+  keys of the thumb grid, `side-1` to `side-12` in the config. The Customize
+  page draws the grid beside the mouse and leaves out Back and Forward, which
+  this mouse does not have.
+- The battery level of a mouse on a replaceable cell is shown: the charging
+  read such a mouse does not support no longer fails the whole battery read.
+
 ## 0.5.5 (2026-12-07)
 
 - The Razer Viper 8KHz (product id 0x0091) is verified over its cable: its

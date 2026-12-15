@@ -92,7 +92,9 @@ active = 1
 # The eighth button, dpi (under the Viper V3 Pro, on top of the Pro Click V2 Vertical), cycles the
 # stages by default ("dpi-cycle"). The Basilisk V2 has dpi-up, dpi-down, tilt-left, tilt-right,
 # clutch and profile instead (e.g. "tilt-left" = "media:prev"); the Basilisk V3 has dpi, scroll-mode,
-# tilt-left, tilt-right, clutch and profile.
+# tilt-left, tilt-right, clutch and profile. The Naga V2 HyperSpeed has no back, forward or dpi:
+# it has dpi-up, dpi-down, tilt-left, tilt-right and the thumb grid, side-1 to side-12
+# (e.g. "side-4" = "key:ctrl+c").
 # Prefix with "hypershift." to bind the Hypershift layer, e.g. "hypershift.back" = "dpi-stage:5".
 # back = "default"
 # forward = "default"
@@ -1243,6 +1245,15 @@ mod tests {
         assert!(button_target("thumb-wheel").is_err());
         // Every factory default can be written back from the config.
         for b in crate::device::BASILISK_V2_BUTTONS {
+            let s = spec_for(&b.default).unwrap_or_else(|| panic!("{} default has no spec", b.name));
+            assert_eq!(parse_button(&s).unwrap(), Some(b.default), "{}", b.name);
+        }
+        // The Naga V2 HyperSpeed's grid (issue 12): valid keys, and every default but the two
+        // tilts (scroll left and right have no config value) can be written back too.
+        assert_eq!(button_target("side-1"), Ok((0x40, false)));
+        assert_eq!(button_target("hypershift.side-12"), Ok((0x4b, true)));
+        assert!(button_target("side-13").is_err());
+        for b in crate::device::NAGA_V2_HYPERSPEED_BUTTONS.iter().filter(|b| !b.name.starts_with("tilt-")) {
             let s = spec_for(&b.default).unwrap_or_else(|| panic!("{} default has no spec", b.name));
             assert_eq!(parse_button(&s).unwrap(), Some(b.default), "{}", b.name);
         }

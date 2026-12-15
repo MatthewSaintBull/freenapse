@@ -1047,6 +1047,10 @@ pub fn options_for(cat: usize, stages: usize) -> Vec<(String, String)> {
 }
 
 fn pretty_button(name: &str) -> String {
+    // The keys of a thumb grid (the Naga V2 HyperSpeed's twelve).
+    if let Some(n) = name.strip_prefix("side-") {
+        return format!("Side button {n}");
+    }
     match name {
         "left" => "Left click",
         "right" => "Right click",
@@ -1683,13 +1687,11 @@ fn mouse_regions(f: &Form, x: i32, y: i32, w: i32, h: i32, buttons: &[crate::dev
         .into_iter()
         .filter_map(|(name, (ex, ey, ew, eh))| buttons.iter().position(|b| b.name == name).map(|i| (i, r(ex, ey, ew, eh))))
         .collect();
-    v.extend([
-        (0, r(l, g.top, g.w / 2, split - g.top)),
-        (1, r(g.cx, g.top, g.w / 2, split - g.top)),
-        (2, r(g.cx - wheel_w / 2, wheel_y, wheel_w, wheel_h)),
-        (3, r(l - 14, g.top + g.h * 48 / 100, 20, g.h * 12 / 100)),
-        (4, r(l - 14, g.top + g.h * 34 / 100, 20, g.h * 12 / 100)),
-    ]);
+    v.extend([(0, r(l, g.top, g.w / 2, split - g.top)), (1, r(g.cx, g.top, g.w / 2, split - g.top)), (2, r(g.cx - wheel_w / 2, wheel_y, wheel_w, wheel_h))]);
+    // The two left side buttons, on the mice that have them.
+    let (back, forward) = side_buttons(buttons);
+    v.extend(back.map(|i| (i, r(l - 14, g.top + g.h * 48 / 100, 20, g.h * 12 / 100))));
+    v.extend(forward.map(|i| (i, r(l - 14, g.top + g.h * 34 / 100, 20, g.h * 12 / 100))));
     // The wheel's two directions, on the mice that let them be assigned.
     let (up, down) = wheel_buttons(buttons);
     v.extend(up.map(|i| (i, r(g.cx - wheel_w / 2 - 4, wheel_y - 18, wheel_w + 8, 18))));
@@ -1701,6 +1703,13 @@ fn mouse_regions(f: &Form, x: i32, y: i32, w: i32, h: i32, buttons: &[crate::dev
 fn wheel_buttons(buttons: &[crate::device::PhysicalButton]) -> (Option<usize>, Option<usize>) {
     let at = |name: &str| buttons.iter().position(|b| b.name == name);
     (at("scroll-up"), at("scroll-down"))
+}
+
+/// The indices of back and forward in a mouse's button list, when it has them
+/// (a mouse with a thumb grid has neither).
+fn side_buttons(buttons: &[crate::device::PhysicalButton]) -> (Option<usize>, Option<usize>) {
+    let at = |name: &str| buttons.iter().position(|b| b.name == name);
+    (at("back"), at("forward"))
 }
 
 /// Where the buttons beyond the seven clicks sit on the drawing, in unscaled
@@ -1720,7 +1729,16 @@ fn extra_shapes(g: &MouseGeom, buttons: &[crate::device::PhysicalButton]) -> Vec
     let wheel_y = g.top + g.h * 12 / 100;
     let dpi_w = wheel_w - 6;
     let dpi_h = g.h * 4 / 100;
-    vec![
+    // A thumb grid, drawn beside the left flank as that flank shows it: rows of three,
+    // the first key at the top front.
+    let (key_w, key_h, gap) = (18, g.h * 8 / 100, 2);
+    let grid_x = l - 10 - 3 * key_w - 2 * gap;
+    let grid_y = g.top + g.h * 44 / 100;
+    let grid = buttons.iter().filter(|b| b.name.starts_with("side-")).enumerate().map(|(k, b)| {
+        let (col, row) = ((k % 3) as i32, (k / 3) as i32);
+        (b.name, (grid_x + col * (key_w + gap), grid_y + row * (key_h + gap), key_w, key_h))
+    });
+    let mut shapes = vec![
         ("tilt-left", (g.cx - wheel_w / 2 - 14, wheel_y + wheel_h / 4, 10, wheel_h / 2)),
         ("tilt-right", (g.cx + wheel_w / 2 + 4, wheel_y + wheel_h / 4, 10, wheel_h / 2)),
         ("scroll-mode", (g.cx - dpi_w / 2, g.top + g.h * 32 / 100, dpi_w, dpi_h)),
@@ -1731,12 +1749,19 @@ fn extra_shapes(g: &MouseGeom, buttons: &[crate::device::PhysicalButton]) -> Vec
         // The right flank of a symmetrical mouse: the mirror image of the two left side buttons.
         ("right-front", (g.cx + g.w / 2 - 6, g.top + g.h * 34 / 100, 16, g.h * 12 / 100)),
         ("right-rear", (g.cx + g.w / 2 - 6, g.top + g.h * 48 / 100, 16, g.h * 12 / 100)),
-    ]
+    ];
+    shapes.extend(grid);
+    shapes
 }
 
 pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: &[(usize, RECT)]) {
-    let s = |v: i32| ui.s(v);
-    let scale = ui.scale;
+    let _ = regions;
+    draw_mouse_art(ui.scale, ui.buttons(), ui.fonts(), dc, r, highlight);
+}
+
+/// The drawing itself, for the buttons of one mouse: no window needed, so a test can render it.
+unsafe fn draw_mouse_art(scale: f32, buttons: &[PhysicalButton], fonts: &Fonts, dc: HDC, r: &RECT, highlight: usize) {
+    let s = |v: i32| (v as f32 * scale).round() as i32;
     // Work in device pixels: regions already are; rebuild the geometry from the rect.
     let (x, y, w, h) = ((r.left as f32 / scale) as i32, 0, ((r.right - r.left) as f32 / scale) as i32, ((r.bottom - r.top) as f32 / scale) as i32);
     let g = geom(x, y, w, h);
@@ -1788,7 +1813,7 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
         let (y0, y1) = if up { (dy(wheel_y - 6), dy(wheel_y - 14)) } else { (dy(wheel_y + wheel_h + 6), dy(wheel_y + wheel_h + 14)) };
         polygon(dc, &[POINT { x: cx - s(6), y: y0 }, POINT { x: cx + s(6), y: y0 }, POINT { x: cx, y: y1 }], Some(col), None);
     };
-    let (scroll_up, scroll_down) = wheel_buttons(ui.buttons());
+    let (scroll_up, scroll_down) = wheel_buttons(buttons);
     if let Some(i) = scroll_up {
         arrow(true, if highlight == i { ACCENT } else { rgb(0x66, 0x66, 0x66) });
     }
@@ -1797,7 +1822,9 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
     }
 
     // Side buttons (left side of the mouse): forward above back.
-    for (i, frac) in [(4usize, 34), (3usize, 48)] {
+    let (back, forward) = side_buttons(buttons);
+    for (i, frac) in [(forward, 34), (back, 48)] {
+        let Some(i) = i else { continue };
         let sb = RECT { left: dx(l - 10), top: dy(g.top + g.h * frac / 100), right: dx(l + 6), bottom: dy(g.top + g.h * (frac + 12) / 100) };
         let (st, sbt) = hl(i);
         clip_round(dc, &sb, s(4), || vgradient(dc, &sb, st, sbt));
@@ -1805,30 +1832,38 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
     }
 
     // Buttons only some mice have, drawn where the open mouse has them.
-    for (name, (ex, ey, ew, eh)) in extra_shapes(&g, ui.buttons()) {
-        let Some(i) = ui.buttons().iter().position(|b| b.name == name) else { continue };
+    for (name, (ex, ey, ew, eh)) in extra_shapes(&g, buttons) {
+        let Some(i) = buttons.iter().position(|b| b.name == name) else { continue };
         let rr = RECT { left: dx(ex), top: dy(ey), right: dx(ex + ew), bottom: dy(ey + eh) };
         let (t, b) = hl(i);
         // The right-flank buttons are drawn like the left side buttons they mirror.
         let (radius, pen) = if name.starts_with("right-") { (4, 2) } else { (3, 1) };
         clip_round(dc, &rr, s(radius), || vgradient(dc, &rr, t, b));
         round(dc, &rr, s(radius), None, Some((BG, s(pen))));
+        // A grid key carries its number.
+        if let Some(n) = name.strip_prefix("side-") {
+            text(dc, &rr, n, fonts.small, if highlight == i { ON_ACCENT } else { MUTED }, DT_MID);
+        }
     }
 
     // Callout labels with leader lines.
     let label = |i: usize, text_: &str, anchor: POINT, left_side: bool| {
         let col = if highlight == i { ACCENT } else { MUTED };
-        let tw = text_width(dc, ui.fonts().small, text_);
+        let tw = text_width(dc, fonts.small, text_);
         let lx = if left_side { anchor.x - s(26) - tw } else { anchor.x + s(26) };
         let end = POINT { x: if left_side { anchor.x - s(22) } else { anchor.x + s(22) }, y: anchor.y };
         polyline(dc, &[anchor, end], col, s(1));
         circle(dc, anchor.x, anchor.y, s(3), Some(col), None);
-        text(dc, &rect(lx, anchor.y - s(9), tw + s(4), s(18)), text_, ui.fonts().small, col, DT_ROW);
+        text(dc, &rect(lx, anchor.y - s(9), tw + s(4), s(18)), text_, fonts.small, col, DT_ROW);
     };
     // Left side: the left button and the two side buttons. Right side: wheel and right button.
     label(0, "Left click", POINT { x: dx(l + 4), y: dy(g.top + g.h * 24 / 100) }, true);
-    label(4, "Forward", POINT { x: dx(l - 4), y: dy(g.top + g.h * 40 / 100) }, true);
-    label(3, "Back", POINT { x: dx(l - 4), y: dy(g.top + g.h * 54 / 100) }, true);
+    if let Some(i) = forward {
+        label(i, "Forward", POINT { x: dx(l - 4), y: dy(g.top + g.h * 40 / 100) }, true);
+    }
+    if let Some(i) = back {
+        label(i, "Back", POINT { x: dx(l - 4), y: dy(g.top + g.h * 54 / 100) }, true);
+    }
     if let Some(i) = scroll_up {
         label(i, "Scroll up", POINT { x: dx(g.cx + 6), y: dy(wheel_y - 10) }, false);
     }
@@ -1838,20 +1873,19 @@ pub unsafe fn draw_mouse(ui: &Ui, dc: HDC, r: &RECT, highlight: usize, regions: 
     }
     // With buttons on the right flank the right click's label moves up, level with the left click's,
     // and the flank's labels mirror Forward and Back.
-    let flank = ui.buttons().iter().any(|b| b.name == "right-front" || b.name == "right-rear");
+    let flank = buttons.iter().any(|b| b.name == "right-front" || b.name == "right-rear");
     label(1, "Right click", POINT { x: dx(rt - 6), y: dy(g.top + g.h * if flank { 24 } else { 38 } / 100) }, false);
     for (name, text_, frac) in [("right-front", "Right front", 40), ("right-rear", "Right rear", 54)] {
-        if let Some(i) = ui.buttons().iter().position(|b| b.name == name) {
+        if let Some(i) = buttons.iter().position(|b| b.name == name) {
             label(i, text_, POINT { x: dx(rt + 4), y: dy(g.top + g.h * frac / 100) }, false);
         }
     }
-    let _ = regions;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device::{BASILISK_V2_BUTTONS, BASILISK_V3_BUTTONS, BUTTONS};
+    use crate::device::{BASILISK_V2_BUTTONS, BASILISK_V3_BUTTONS, BUTTONS, NAGA_V2_HYPERSPEED_BUTTONS, VIPER_V2_PRO_BUTTONS};
 
     #[test]
     fn a_default_is_named_after_the_mouse_that_has_the_button() {
@@ -1866,5 +1900,89 @@ mod tests {
         assert_eq!(label("clutch", BASILISK_V3_BUTTONS), "Sensitivity clutch 400 DPI (default)");
         assert_eq!(label("clutch", BASILISK_V2_BUTTONS), "Sensitivity clutch 788 DPI (default)");
         assert_eq!(pretty_spec(Some("disabled"), "dpi", BASILISK_V3_BUTTONS, &[]), "Disabled");
+        // The Naga V2 HyperSpeed (issue 12): the grid types 1 to 9, 0, - and =.
+        assert_eq!(pretty_button("side-12"), "Side button 12");
+        assert_eq!(label("side-1", NAGA_V2_HYPERSPEED_BUTTONS), "Key: 1 (default)");
+        assert_eq!(label("side-12", NAGA_V2_HYPERSPEED_BUTTONS), "Key: = (default)");
+        assert_eq!(label("dpi-up", NAGA_V2_HYPERSPEED_BUTTONS), "DPI cycle up (default)");
+        assert_eq!(label("tilt-left", NAGA_V2_HYPERSPEED_BUTTONS), "Scroll left (default)");
+    }
+
+    #[test]
+    fn the_drawing_follows_the_buttons_a_mouse_has() {
+        let g = geom(0, 0, 600, 346);
+        // Back and forward where a mouse has them, by name and not by position in the list.
+        assert_eq!(side_buttons(BUTTONS), (Some(3), Some(4)));
+        assert_eq!(side_buttons(VIPER_V2_PRO_BUTTONS), (Some(3), Some(4)));
+        assert_eq!(side_buttons(NAGA_V2_HYPERSPEED_BUTTONS), (None, None));
+        assert!(extra_shapes(&g, BUTTONS).iter().all(|(n, _)| !n.starts_with("side-")));
+        // The grid: twelve keys in rows of three, left of the body, none overlapping.
+        let shapes = extra_shapes(&g, NAGA_V2_HYPERSPEED_BUTTONS);
+        let keys: Vec<_> = shapes.iter().filter(|(n, _)| n.starts_with("side-")).collect();
+        assert_eq!(keys.len(), 12);
+        let body_left = g.cx - g.w / 2;
+        for (i, (name, (x, y, w, h))) in keys.iter().enumerate() {
+            assert!(*x >= 0 && x + w < body_left && y + h <= g.top + g.h, "{name}");
+            for (_, (ox, oy, ow, oh)) in &keys[..i] {
+                assert!(x + w <= *ox || ox + ow <= *x || y + h <= *oy || oy + oh <= *y, "{name} overlaps");
+            }
+        }
+        assert_eq!((keys[0].0, keys[3].0), ("side-1", "side-4"));
+        assert!(keys[1].1.0 > keys[0].1.0 && keys[3].1.1 > keys[0].1.1 && keys[3].1.0 == keys[0].1.0);
+    }
+
+    /// Renders the drawing of a few mice to BMP files in the folder `FREENAPSE_ART_OUT` names,
+    /// to look at it without the mouse: `cargo test art_to_files -- --ignored`.
+    #[test]
+    #[ignore]
+    fn art_to_files() {
+        use windows_sys::Win32::Graphics::Gdi::{
+            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, SelectObject,
+        };
+        let Some(dir) = std::env::var_os("FREENAPSE_ART_OUT").map(std::path::PathBuf::from) else { return };
+        let scale = 1.5f32;
+        let (w, h) = (1000i32, 520i32);
+        let naga = NAGA_V2_HYPERSPEED_BUTTONS;
+        let at = |list: &[PhysicalButton], name: &str| list.iter().position(|b| b.name == name).unwrap();
+        let shots: [(&str, &[PhysicalButton], usize); 4] = [
+            ("naga-side5", naga, at(naga, "side-5")),
+            ("naga-left", naga, 0),
+            ("common-back", BUTTONS, 3),
+            ("basilisk-v3-clutch", BASILISK_V3_BUTTONS, at(BASILISK_V3_BUTTONS, "clutch")),
+        ];
+        unsafe {
+            let fonts = Fonts::new(scale);
+            for (name, buttons, highlight) in shots {
+                let mut bi: BITMAPINFO = std::mem::zeroed();
+                bi.bmiHeader =
+                    BITMAPINFOHEADER { biSize: 40, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
+                let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+                let dc = CreateCompatibleDC(0);
+                let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, 0, 0);
+                let old = SelectObject(dc, bmp);
+                let r = rect(0, 0, w, h);
+                fill(dc, &r, PANEL);
+                draw_mouse_art(scale, buttons, &fonts, dc, &r, highlight);
+                GdiFlush();
+                let px = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize);
+                let mut file = Vec::with_capacity(54 + px.len());
+                file.extend_from_slice(b"BM");
+                file.extend_from_slice(&(54 + px.len() as u32).to_le_bytes());
+                file.extend_from_slice(&[0; 4]);
+                file.extend_from_slice(&54u32.to_le_bytes());
+                file.extend_from_slice(&40u32.to_le_bytes());
+                file.extend_from_slice(&w.to_le_bytes());
+                file.extend_from_slice(&(-h).to_le_bytes());
+                file.extend_from_slice(&1u16.to_le_bytes());
+                file.extend_from_slice(&32u16.to_le_bytes());
+                file.extend_from_slice(&[0; 24]);
+                file.extend_from_slice(px);
+                std::fs::write(dir.join(format!("{name}.bmp")), file).unwrap();
+                SelectObject(dc, old);
+                DeleteObject(bmp);
+                DeleteDC(dc);
+            }
+            fonts.free();
+        }
     }
 }
