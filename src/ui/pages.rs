@@ -1132,7 +1132,9 @@ pub fn pretty_spec(spec: Option<&str>, own: &str, buttons: &[PhysicalButton], ma
                 .split('+')
                 .map(|p| {
                     let p = p.trim();
-                    if p.len() == 1 {
+                    if let Some(k) = p.strip_prefix("kp-") {
+                        format!("Numpad {k}")
+                    } else if p.len() == 1 {
                         p.to_uppercase()
                     } else {
                         let mut c = p.chars();
@@ -1142,6 +1144,8 @@ pub fn pretty_spec(spec: Option<&str>, own: &str, buttons: &[PhysicalButton], ma
                 .collect();
             format!("Key: {}", parts.join(" + "))
         }
+        // A function read from the mouse that freenapse has no name for: its bytes.
+        Some(s) if s.starts_with("raw:") => format!("Unnamed function ({})", &s[4..]),
         Some(s) => s.to_string(),
     }
 }
@@ -1738,13 +1742,19 @@ fn extra_shapes(g: &MouseGeom, buttons: &[crate::device::PhysicalButton]) -> Vec
         let (col, row) = ((k % 3) as i32, (k / 3) as i32);
         (b.name, (grid_x + col * (key_w + gap), grid_y + row * (key_h + gap), key_w, key_h))
     });
+    // Beside a thumb grid (the Naga V2 HyperSpeed) the two DPI buttons sit on the outer edge
+    // of the left click, the front one first; elsewhere they are behind the wheel.
+    let edge = buttons.iter().any(|b| b.name == "side-1");
+    let (edge_x, edge_w, edge_h) = (l + g.w * 7 / 100, 9, g.h * 9 / 100);
+    let dpi_up = if edge { (edge_x, g.top + g.h * 17 / 100, edge_w, edge_h) } else { (g.cx - dpi_w / 2, g.top + g.h * 32 / 100, dpi_w, dpi_h) };
+    let dpi_down = if edge { (edge_x, g.top + g.h * 28 / 100, edge_w, edge_h) } else { (g.cx - dpi_w / 2, g.top + g.h * 37 / 100, dpi_w, dpi_h) };
     let mut shapes = vec![
         ("tilt-left", (g.cx - wheel_w / 2 - 14, wheel_y + wheel_h / 4, 10, wheel_h / 2)),
         ("tilt-right", (g.cx + wheel_w / 2 + 4, wheel_y + wheel_h / 4, 10, wheel_h / 2)),
         ("scroll-mode", (g.cx - dpi_w / 2, g.top + g.h * 32 / 100, dpi_w, dpi_h)),
         ("dpi", (g.cx - dpi_w / 2, g.top + g.h * dpi_at / 100, dpi_w, dpi_h)),
-        ("dpi-up", (g.cx - dpi_w / 2, g.top + g.h * 32 / 100, dpi_w, dpi_h)),
-        ("dpi-down", (g.cx - dpi_w / 2, g.top + g.h * 37 / 100, dpi_w, dpi_h)),
+        ("dpi-up", dpi_up),
+        ("dpi-down", dpi_down),
         ("clutch", (l - 12, g.top + g.h * 62 / 100, 16, g.h * 8 / 100)),
         // The right flank of a symmetrical mouse: the mirror image of the two left side buttons.
         ("right-front", (g.cx + g.w / 2 - 6, g.top + g.h * 34 / 100, 16, g.h * 12 / 100)),
@@ -1927,6 +1937,16 @@ mod tests {
                 assert!(x + w <= *ox || ox + ow <= *x || y + h <= *oy || oy + oh <= *y, "{name} overlaps");
             }
         }
+        // The two DPI buttons: on the left click's outer edge, the front one first; behind
+        // the wheel on a mouse without a grid.
+        let at = |list, name: &str| extra_shapes(&g, list).into_iter().find(|(n, _)| *n == name).unwrap().1;
+        let (up, down) = (at(NAGA_V2_HYPERSPEED_BUTTONS, "dpi-up"), at(NAGA_V2_HYPERSPEED_BUTTONS, "dpi-down"));
+        assert!(up.0 > body_left && up.0 + up.2 < g.cx - g.w / 6 && up.0 == down.0);
+        assert!(up.1 + up.3 <= down.1 && down.1 + down.3 < g.top + g.h * 42 / 100);
+        let behind = at(crate::device::BASILISK_V2_BUTTONS, "dpi-up");
+        assert!(behind.0 < g.cx && behind.0 + behind.2 > g.cx);
+        assert_eq!(pretty_spec(Some("key:kp-enter"), "side-4", NAGA_V2_HYPERSPEED_BUTTONS, &[]), "Key: Numpad enter");
+        assert_eq!(pretty_spec(Some("raw:02020091000000"), "side-4", NAGA_V2_HYPERSPEED_BUTTONS, &[]), "Unnamed function (02020091000000)");
         assert_eq!((keys[0].0, keys[3].0), ("side-1", "side-4"));
         assert!(keys[1].1.0 > keys[0].1.0 && keys[3].1.1 > keys[0].1.1 && keys[3].1.0 == keys[0].1.0);
     }

@@ -1,7 +1,7 @@
 //! Push a [`Config`] to the mouse. Every setting is read first and only written
 //! when it differs, so repeated runs do not wear the onboard flash.
 
-use crate::config::{Config, button_target, parse_button, spec_for};
+use crate::config::{Config, button_target, parse_button, spec_or_raw};
 use crate::device::{ButtonFunction, Mouse};
 use crate::hid::{HidError, Result};
 use crate::protocol::Status;
@@ -105,10 +105,10 @@ pub fn import(mouse: &Mouse) -> Result<Config> {
             if f == b.default {
                 continue;
             }
-            if let Some(spec) = spec_for(&f) {
-                let key = if hs { format!("hypershift.{name}") } else { name.to_string() };
-                cfg.buttons.insert(key, spec);
-            }
+            // A function without a name is kept by its bytes: left out, the first apply
+            // would write the default over it (issue 12, the keypad's Enter on a grid key).
+            let key = if hs { format!("hypershift.{name}") } else { name.to_string() };
+            cfg.buttons.insert(key, spec_or_raw(&f));
         }
     }
 

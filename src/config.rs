@@ -85,7 +85,7 @@ active = 1
 # Onboard remaps for the profile above. Omitted buttons keep their current assignment.
 # Values: "default", "disabled", "mouse:left|right|middle|back|forward|scroll-up|scroll-down",
 #         "double-click", "turbo:left:10" (mouse button repeated N times a second while held),
-#         "dpi-cycle", "dpi-up", "dpi-down", "dpi-stage:N", "hypershift", "key:ctrl+shift+c", "key:f5",
+#         "dpi-cycle", "dpi-up", "dpi-down", "dpi-stage:N", "hypershift", "key:ctrl+shift+c", "key:f5", "key:kp-enter",
 #         "turbo-key:space:8" (key repeated N times a second while held),
 #         "media:play-pause|mute|vol-up|vol-down|next|prev", "system:sleep|power|wake",
 #         "clutch:400" (that DPI while held), "profile-next|profile-prev|profile-cycle-up|profile-cycle-down"
@@ -1019,7 +1019,29 @@ pub fn parse_button(spec: &str) -> Result<Option<ButtonFunction>, String> {
         let key = key.ok_or("key: needs a key name, e.g. key:ctrl+c")?;
         return Ok(Some(ButtonFunction::key(mods, key)));
     }
+    if let Some(hex) = spec.strip_prefix("raw:") {
+        return raw_function(hex).map(Some).ok_or_else(|| format!("raw: needs 14 hex digits, got '{hex}'"));
+    }
     Err(format!("unknown button assignment '{spec}'"))
+}
+
+/// The seven bytes of a function written as 14 hex digits.
+fn raw_function(hex: &str) -> Option<ButtonFunction> {
+    if hex.len() != 14 || !hex.is_ascii() {
+        return None;
+    }
+    let mut d = [0u8; 7];
+    for (i, b) in d.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some(ButtonFunction(d))
+}
+
+/// A config value for any function: [`spec_for`]'s name where it has one, the bytes themselves
+/// (`raw:`) where it does not. What is read from a mouse goes through this, so a function
+/// freenapse cannot name is kept as it is and not replaced by the default on the next apply.
+pub fn spec_or_raw(f: &ButtonFunction) -> String {
+    spec_for(f).unwrap_or_else(|| format!("raw:{}", f.0.iter().map(|b| format!("{b:02x}")).collect::<String>()))
 }
 
 fn macro_id(s: &str) -> Result<u16, String> {
@@ -1113,7 +1135,19 @@ pub fn hid_usage(name: &str) -> Option<u8> {
         "down" => 0x51,
         "up" => 0x52,
         "numlock" => 0x53,
-        _ => return None,
+        "kp-divide" => 0x54,
+        "kp-multiply" => 0x55,
+        "kp-minus" => 0x56,
+        "kp-plus" => 0x57,
+        "kp-enter" => 0x58,
+        "kp-0" => 0x62,
+        "kp-dot" => 0x63,
+        "menu" => 0x65,
+        _ => {
+            // The keypad's digits: kp-1 to kp-9.
+            let n = name.strip_prefix("kp-")?.parse::<u8>().ok().filter(|n| (1..=9).contains(n))?;
+            0x59 + n - 1
+        }
     })
 }
 
@@ -1213,6 +1247,8 @@ pub fn usage_name(usage: u8) -> Option<String> {
     candidates.extend((1..=24).map(|n| format!("f{n}")));
     candidates.extend(NAMED.iter().map(|s| s.to_string()));
     candidates.extend(["]", "\\", ";", "'", "`", ",", ".", "/"].iter().map(|s| s.to_string()));
+    candidates.extend(["kp-divide", "kp-multiply", "kp-minus", "kp-plus", "kp-enter", "kp-0", "kp-dot", "menu"].iter().map(|s| s.to_string()));
+    candidates.extend((1..=9).map(|n| format!("kp-{n}")));
     candidates.into_iter().find(|n| hid_usage(n) == Some(usage))
 }
 
@@ -1253,6 +1289,21 @@ mod tests {
         assert_eq!(button_target("side-1"), Ok((0x40, false)));
         assert_eq!(button_target("hypershift.side-12"), Ok((0x4b, true)));
         assert!(button_target("side-13").is_err());
+        // Its owner had the keypad's Enter on a grid key: a name for it, and for the rest of the keypad.
+        assert_eq!(parse_button("key:kp-enter").unwrap().unwrap().0, [0x02, 2, 0x00, 0x58, 0, 0, 0]);
+        for (usage, name) in [(0x54, "kp-divide"), (0x58, "kp-enter"), (0x59, "kp-1"), (0x61, "kp-9"), (0x62, "kp-0"), (0x63, "kp-dot"), (0x65, "menu")] {
+            assert_eq!(hid_usage(name), Some(usage), "{name}");
+            assert_eq!(usage_name(usage).as_deref(), Some(name));
+        }
+        assert_eq!(hid_usage("kp-10"), None);
+        // A function with no name is kept by its bytes, and written back unchanged.
+        let odd = ButtonFunction([0x02, 2, 0x00, 0x91, 0, 0, 0]);
+        assert_eq!(spec_for(&odd), None);
+        assert_eq!(spec_or_raw(&odd), "raw:02020091000000");
+        assert_eq!(parse_button("raw:02020091000000").unwrap(), Some(odd));
+        assert!(parse_button("raw:0202").is_err());
+        assert!(parse_button("raw:0202009100000g").is_err());
+        assert_eq!(spec_or_raw(&ButtonFunction([0x02, 2, 0x00, 0x58, 0, 0, 0])), "key:kp-enter");
         for b in crate::device::NAGA_V2_HYPERSPEED_BUTTONS.iter().filter(|b| !b.name.starts_with("tilt-")) {
             let s = spec_for(&b.default).unwrap_or_else(|| panic!("{} default has no spec", b.name));
             assert_eq!(parse_button(&s).unwrap(), Some(b.default), "{}", b.name);

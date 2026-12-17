@@ -190,8 +190,10 @@ pub const DEVICES: &[DeviceSpec] = &[
     // The Naga V2 HyperSpeed through its receiver, from its owner's probe (issue 12, firmware 1.0):
     // classic polling (00/C0 not supported), the angle and Dynamic Sensitivity getters answer Failure,
     // no macro memory, one onboard profile, and its own 21 buttons. It runs on a replaceable cell:
-    // the level, idle sleep and the low-battery threshold answer, the charging read does not.
-    // The product id and the 30000 DPI maximum match OpenRazer's device list. Nothing has been written to it yet.
+    // the level, idle sleep and the low-battery threshold answer, the charging read does not
+    // (an AA cell and no USB port, its owner says). The product id and the 30000 DPI maximum
+    // match OpenRazer's device list. Its owner assigned two grid keys with the test build and
+    // they held; the polling rate, DPI and stages have not been written yet.
     DeviceSpec {
         config: Some("naga-v2-hyperspeed"),
         ..spec!(0x00B4, "Razer Naga V2 HyperSpeed", wireless true, tid 0x1f, Classic, RATES_CLASSIC, dpi 30000, sensor false, pairing false, verified false, acceleration false, rotation false, buttons NAGA_V2_HYPERSPEED_BUTTONS)
@@ -700,10 +702,12 @@ const fn grid_key(name: &'static str, code: u8, hid_key: u8) -> PhysicalButton {
 /// the wheel tilts, and the twelve keys of the thumb grid at 0x40..0x4b. It has no back or
 /// forward button (0x04 and 0x05 do not exist) and no 0x60.
 /// Those 21 are the 21 programmable controls Razer's product page lists for it.
-/// The probed mouse had been customised, so these defaults are not what it reported. DPI stage
-/// up and down is what Razer's page calls the two buttons; scroll left and right on the tilts
-/// (the Basilisk V3's bytes) and the keys 1 to 9, 0, - and = on the grid are assumed, and so
-/// is the order of the grid, `side-1` at 0x40. They wait for an owner to confirm them.
+/// Its owner confirmed the order of the grid (`side-1` at 0x40), the left tilt at 0x34 and the
+/// right at 0x35, and that 0x0b is the front one of the two buttons on the outer edge of the
+/// left click. The probed mouse had been customised, so these defaults are not what it
+/// reported. DPI stage up and down is what Razer's page calls the two buttons; the keys 1 to
+/// 9, 0, - and = on the grid are as its owner remembers them, and scroll left and right on
+/// the tilts (the Basilisk V3's bytes) is still assumed.
 pub const NAGA_V2_HYPERSPEED_BUTTONS: &[PhysicalButton] = &[
     clicks("left", 0x01),
     clicks("right", 0x02),

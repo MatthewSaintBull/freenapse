@@ -11,8 +11,17 @@
 - Its 21 buttons can be assigned: the three clicks, the wheel and its tilts,
   the two buttons beside the left click (`dpi-up`, `dpi-down`) and the twelve
   keys of the thumb grid, `side-1` to `side-12` in the config. The Customize
-  page draws the grid beside the mouse and leaves out Back and Forward, which
-  this mouse does not have.
+  page draws the grid beside the mouse, the two DPI buttons on the outer edge
+  of the left click, and leaves out Back and Forward, which this mouse does
+  not have. Its owner confirmed the order of the grid and the two tilts.
+- A button function freenapse has no name for is no longer lost. Reading a
+  mouse for the first time left such a function out of the config, so the
+  next apply wrote the button's default over it: on the Naga above, the
+  keypad's Enter on a grid key became the key 4. It is now kept by its bytes
+  (`"raw:02020058000000"`) and written back unchanged.
+- The keypad has key names: `kp-0` to `kp-9`, `kp-enter`, `kp-plus`,
+  `kp-minus`, `kp-multiply`, `kp-divide` and `kp-dot`, and `menu` is the
+  context-menu key.
 - The battery level of a mouse on a replaceable cell is shown: the charging
   read such a mouse does not support no longer fails the whole battery read.
 
