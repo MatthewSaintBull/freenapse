@@ -54,7 +54,7 @@ the unverified rows come from OpenRazer's device list.
 | HyperPolling wireless dongle (standalone) | 0x00B3 | 0x1f | HyperPolling | 125 .. 8000 | 30000 | ❓ | ✅ | nobody yet |
 | DeathAdder V4 Pro, wired / wireless | 0x00BE / 0x00BF | 0x1f | HyperPolling | 125 .. 8000 | 45000 | ❓ | wireless | nobody yet |
 | DeathAdder V3 Pro, wired | 0x00B6 | 0x1f | classic `00/05` | 125, 500, 1000 | 30000 | ❓ (smart lift only) | — | — |
-| DeathAdder V3 Pro, wireless | 0x00B7 | 0x1f | classic | 125, 500, 1000 | 35000 | ❓ | — | nobody yet |
+| DeathAdder V3 Pro, wireless | 0x00B7 | 0x1f | classic | 125, 500, 1000 | 35000 | ❓ | — | nobody yet; probe by devindeshun (issue 23) |
 | DeathAdder V3 (wired, 8K) | 0x00B2 | 0x1f | HyperPolling | 125 .. 8000 | 30000 | ❓ | — | nobody yet |
 | Viper V2 Pro, bundled receiver | 0x00A6 | 0x1f | classic `00/05` | 125, 500, 1000 | 30000 | ❓ | — | systmrrr (issue 6) |
 | Viper V2 Pro, wired | 0x00A5 | 0x1f | classic | 125, 500, 1000 | 30000 | ❓ | — | 625045508 (cable, issue 13) |
@@ -153,7 +153,13 @@ tried, so the pairing controls stay hidden. The HyperSpeed dongle row
 The 30000 DPI limit follows [Razer's Focus Pro 30K specification](https://mysupport.razer.com/app/answers/detail/a_id/6125/kw/mice).
 Angle and Dynamic Sensitivity getters failed on that unit, so those commands
 and controls are disabled. Full sensor tracking and wireless 0x00B7 remain
-unverified. Both rows require the owner's opt-in (`[device] allow_unverified`) for writes;
+unverified. The wireless row was probed by its owner through the receiver in
+[issue #23](https://github.com/MatthewSaintBull/freenapse/issues/23) (firmware
+2.1): the same two getters fail there, so the controls are off on that row
+too; both polling getters answered (`00/c0` and `00/85`, 1000 Hz) and the
+paired list answers (`00/bf`, tid ff), but no write has been tried, so the
+classic polling command, the 35000 DPI maximum and pairing are still as
+OpenRazer's list has them. Both rows require the owner's opt-in (`[device] allow_unverified`) for writes;
 re-import preserves the choice. The shipped 8000 Hz in-game setting stays valid
 on a wired Viper V3 Pro but fails if a classic-polling mouse switches to it.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The wireless DeathAdder V3 Pro row (product id 0x00B7) gets what its
+  owner's probe showed (issue 23): no angle or Dynamic Sensitivity controls,
+  as on the cable row, so the window no longer shows two settings the mouse
+  refuses. The row stays read-only until an owner confirms writes.
+
 ## 0.5.5 (2026-12-07)
 
 - The Razer Viper 8KHz (product id 0x0091) is verified over its cable: its

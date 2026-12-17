@@ -117,7 +117,12 @@ pub const DEVICES: &[DeviceSpec] = &[
     spec!(0x00BE, "Razer DeathAdder V4 Pro (wired)", wireless false, tid 0x1f, HyperPolling, RATES_HYPERPOLLING, dpi 45000, sensor false, pairing false, verified false),
     spec!(0x00BF, "Razer DeathAdder V4 Pro (wireless)", wireless true, tid 0x1f, HyperPolling, RATES_HYPERPOLLING, dpi 45000, sensor false, pairing true, verified false),
     spec!(0x00B6, "Razer DeathAdder V3 Pro (wired)", wireless false, tid 0x1f, Classic, RATES_CLASSIC, dpi 30000, sensor false, pairing false, verified false, acceleration false, rotation false),
-    spec!(0x00B7, "Razer DeathAdder V3 Pro (wireless)", wireless true, tid 0x1f, Classic, RATES_CLASSIC, dpi 35000, sensor false, pairing false, verified false),
+    // From its owner's probe through the receiver (issue 23, firmware 2.1): transaction id 0x1f, the
+    // angle and Dynamic Sensitivity getters answer Failure like the cable row's, the common eight
+    // buttons, no macro memory, one onboard profile. Both polling getters answered 1000 Hz and the
+    // paired list answers; no write has been tried, so the polling command, the DPI maximum and
+    // pairing stay as OpenRazer's list has them.
+    spec!(0x00B7, "Razer DeathAdder V3 Pro (wireless)", wireless true, tid 0x1f, Classic, RATES_CLASSIC, dpi 35000, sensor false, pairing false, verified false, acceleration false, rotation false),
     spec!(0x00B2, "Razer DeathAdder V3", wireless false, tid 0x1f, HyperPolling, RATES_HYPERPOLLING, dpi 30000, sensor false, pairing false, verified false),
     // From its owner's probe through the bundled receiver (issue 6, firmware 2.1): the acceleration and
     // angle getters answer Failure, no macro memory, one onboard profile, the wheel is not assignable.
@@ -1441,7 +1446,8 @@ mod tests {
         assert!(matches!(guard_write(&d, false, &cmd::set_polling_rate_classic(1)), Err(HidError::Unverified(_))));
         assert!(guard_write(&d, true, &cmd::set_polling_rate_classic(1)).is_ok());
         let wireless = DeviceSpec::lookup(0x00B7);
-        assert!(!wireless.verified && wireless.supports_acceleration && wireless.supports_rotation);
+        // The same getters failed through the receiver (issue 23).
+        assert!(!wireless.verified && !wireless.supports_acceleration && !wireless.supports_rotation);
         assert_eq!(wireless.dpi_max, 35000);
         assert!(!wireless.sensor_tracking);
         // Unlike a row whose getters answered (the Viper V3 Pro's).
