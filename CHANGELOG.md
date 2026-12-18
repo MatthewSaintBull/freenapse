@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.6 (2026-12-18)
 
 - The Razer Naga V2 HyperSpeed is supported and verified through its
   receiver: product id 0x00B4, from the probe its owner posted (issue 12).
