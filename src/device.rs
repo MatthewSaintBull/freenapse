@@ -218,11 +218,12 @@ impl DeviceSpec {
         }
         // Debug builds only: FREENAPSE_TREAT_AS=00b4 opens the mouse with another row of the
         // table, read-only whatever that row says, to look at the window of a mouse nobody here owns.
+        // The polling command stays the connected mouse's own, or the window never loads.
         #[cfg(all(debug_assertions, not(test)))]
         if let Some(other) =
             std::env::var("FREENAPSE_TREAT_AS").ok().and_then(|v| u16::from_str_radix(v.trim_start_matches("0x"), 16).ok()).and_then(DeviceSpec::find)
         {
-            return DeviceSpec { verified: false, ..other.clone() };
+            return DeviceSpec { verified: false, polling: spec.polling, polling_rates: spec.polling_rates, ..other.clone() };
         }
         // Debug builds only: FREENAPSE_TREAT_UNVERIFIED=1 opens a verified mouse as an
         // unverified one, to try the read-only path and the Devices page's switch on it.

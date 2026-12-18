@@ -1225,7 +1225,9 @@ fn customize(ui: &Ui, f: &mut Form) {
     };
     f.section_icon(&format!("Assign {}{layer_title}", pretty_button(name)), Some(Icon::Edit));
     let cats = CATEGORIES.map(String::from);
-    f.chips_wide("Function", &cats, Some(cat), Id::Category(0));
+    // A function kept by its bytes belongs to none of the categories: no chip is lit.
+    let unnamed = spec.is_some_and(|s| s.starts_with("raw:"));
+    f.chips_wide("Function", &cats, if unnamed { None } else { Some(cat) }, Id::Category(0));
     match cat {
         CAT_MOUSE | 3 | 4 | CAT_SYSTEM => {
             let opts = options_for(cat, cfg.dpi.stages.len());
@@ -1245,7 +1247,7 @@ fn customize(ui: &Ui, f: &mut Form) {
             if base.starts_with("key:") {
                 turbo_controls(f, rate);
             }
-            f.note("Names: a-z, 0-9, f1-f24, enter, esc, tab, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, and the punctuation keys. Modifiers: ctrl, shift, alt, win, e.g. ctrl+shift+c.");
+            f.note("Names: a-z, 0-9, f1-f24, enter, esc, tab, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, the punctuation keys, and kp-0 to kp-9, kp-enter, kp-plus, kp-minus, kp-multiply, kp-divide, kp-dot for the keypad. Modifiers: ctrl, shift, alt, win, e.g. ctrl+shift+c.");
         }
         CAT_MACRO => {
             let bound = spec.and_then(|s| parse_button(s).ok().flatten()).and_then(|f| f.macro_binding());
@@ -1279,6 +1281,7 @@ fn customize(ui: &Ui, f: &mut Form) {
         }
         CAT_HYPERSHIFT => f.note("While this button is held, the Hypershift layer is active: all other buttons use their Hypershift assignment."),
         CAT_DISABLED => f.note("The button does nothing."),
+        _ if unnamed => f.note("A function read from the mouse that freenapse has no name for. It stays as it is until you pick another one; Default puts the button's own function back."),
         _ => f.note("The button's own function. Assignments are stored in the mouse (onboard profile 1), so they work without any software running."),
     }
 
