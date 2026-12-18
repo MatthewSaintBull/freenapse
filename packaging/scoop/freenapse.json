@@ -1,5 +1,5 @@
 {
-    "version": "0.5.5",
+    "version": "0.5.6",
     "description": "Configure a Razer mouse on Windows without Razer Synapse: onboard DPI, polling rate, buttons, macros, sensor, power and lighting settings; tray app and settings window in one portable executable.",
     "homepage": "https://freenapse.app",
     "license": "MIT",
@@ -10,8 +10,8 @@
     ],
     "architecture": {
         "64bit": {
-            "url": "https://github.com/MatthewSaintBull/freenapse/releases/download/v0.5.5/freenapse.exe",
-            "hash": "4f53ba885e342b483c1661978bc82999c942ca818589c655ffd4d10d0c7a50f3"
+            "url": "https://github.com/MatthewSaintBull/freenapse/releases/download/v0.5.6/freenapse.exe",
+            "hash": "5059c013483471d2b1e82908c5b9d8c241c3626464f8fcb029e7bb1c48d22e80"
         }
     },
     "bin": "freenapse.exe",
