@@ -187,6 +187,18 @@ pub const DEVICES: &[DeviceSpec] = &[
         config: Some("basilisk-v3-pro"),
         ..spec!(0x00A4, "Razer Basilisk V3 Pro (Mouse Dock Pro)", wireless true, tid 0x1f, HyperPolling, RATES_VIPER_8K, dpi 30000, sensor false, pairing false, verified true, acceleration false, rotation false, buttons BASILISK_V3_BUTTONS)
     },
+    // The Naga V2 HyperSpeed through its receiver, from its owner's probe (issue 12, firmware 1.0):
+    // classic polling (00/C0 not supported), the angle and Dynamic Sensitivity getters answer Failure,
+    // no macro memory, one onboard profile, and its own 21 buttons. It runs on a replaceable cell:
+    // the level, idle sleep and the low-battery threshold answer, the charging read does not
+    // (an AA cell and no USB port, its owner says). The product id and the 30000 DPI maximum
+    // match OpenRazer's device list. Verified by its owner with the test build: button
+    // assignments, the polling rate (1000 and 125 Hz), a stage's DPI and the active stage,
+    // all still there after the receiver was unplugged and plugged back in.
+    DeviceSpec {
+        config: Some("naga-v2-hyperspeed"),
+        ..spec!(0x00B4, "Razer Naga V2 HyperSpeed", wireless true, tid 0x1f, Classic, RATES_CLASSIC, dpi 30000, sensor false, pairing false, verified true, acceleration false, rotation false, buttons NAGA_V2_HYPERSPEED_BUTTONS)
+    },
 ];
 
 impl DeviceSpec {
@@ -203,6 +215,15 @@ impl DeviceSpec {
         #[cfg(all(debug_assertions, not(test)))]
         if std::env::var_os("FREENAPSE_TREAT_UNLISTED").is_some() {
             return DeviceSpec::unknown(product_id);
+        }
+        // Debug builds only: FREENAPSE_TREAT_AS=00b4 opens the mouse with another row of the
+        // table, read-only whatever that row says, to look at the window of a mouse nobody here owns.
+        // The polling command stays the connected mouse's own, or the window never loads.
+        #[cfg(all(debug_assertions, not(test)))]
+        if let Some(other) =
+            std::env::var("FREENAPSE_TREAT_AS").ok().and_then(|v| u16::from_str_radix(v.trim_start_matches("0x"), 16).ok()).and_then(DeviceSpec::find)
+        {
+            return DeviceSpec { verified: false, polling: spec.polling, polling_rates: spec.polling_rates, ..other.clone() };
         }
         // Debug builds only: FREENAPSE_TREAT_UNVERIFIED=1 opens a verified mouse as an
         // unverified one, to try the read-only path and the Devices page's switch on it.
@@ -673,7 +694,48 @@ pub const VIPER_8K_BUTTONS: &[PhysicalButton] = &[
     PhysicalButton { name: "dpi", code: 0x60, default: ButtonFunction([0x06, 1, 0x06, 0, 0, 0, 0]) },
 ];
 
-const BUTTON_LISTS: [&[PhysicalButton]; 5] = [BUTTONS, BASILISK_V2_BUTTONS, BASILISK_V3_BUTTONS, VIPER_V2_PRO_BUTTONS, VIPER_8K_BUTTONS];
+/// One key of a side grid: it types `hid_key` out of the box.
+const fn grid_key(name: &'static str, code: u8, hid_key: u8) -> PhysicalButton {
+    PhysicalButton { name, code, default: ButtonFunction([0x02, 2, 0x00, hid_key, 0, 0, 0]) }
+}
+
+/// The Naga V2 HyperSpeed, from its owner's probe (issue 12): the three clicks and the wheel,
+/// the two buttons beside the left click (0x0b and 0x0c, the Basilisk V2's DPI up and down),
+/// the wheel tilts, and the twelve keys of the thumb grid at 0x40..0x4b. It has no back or
+/// forward button (0x04 and 0x05 do not exist) and no 0x60.
+/// Those 21 are the 21 programmable controls Razer's product page lists for it.
+/// Its owner confirmed the order of the grid (`side-1` at 0x40), the left tilt at 0x34 and the
+/// right at 0x35, and that 0x0b is the front one of the two buttons on the outer edge of the
+/// left click. The probed mouse had been customised, so these defaults are not what it
+/// reported. DPI stage up and down is what Razer's page calls the two buttons; the keys 1 to
+/// 9, 0, - and = on the grid are as its owner remembers them, and scroll left and right on
+/// the tilts (the Basilisk V3's bytes) is still assumed.
+pub const NAGA_V2_HYPERSPEED_BUTTONS: &[PhysicalButton] = &[
+    clicks("left", 0x01),
+    clicks("right", 0x02),
+    clicks("middle", 0x03),
+    clicks("scroll-up", 0x09),
+    clicks("scroll-down", 0x0a),
+    PhysicalButton { name: "dpi-up", code: 0x0b, default: ButtonFunction([0x06, 1, 0x01, 0, 0, 0, 0]) },
+    PhysicalButton { name: "dpi-down", code: 0x0c, default: ButtonFunction([0x06, 1, 0x02, 0, 0, 0, 0]) },
+    PhysicalButton { name: "tilt-left", code: 0x34, default: ButtonFunction([0x0e, 1, 0x68, 0x00, 0x14, 0, 0]) },
+    PhysicalButton { name: "tilt-right", code: 0x35, default: ButtonFunction([0x0e, 1, 0x69, 0x00, 0x14, 0, 0]) },
+    grid_key("side-1", 0x40, 0x1e),
+    grid_key("side-2", 0x41, 0x1f),
+    grid_key("side-3", 0x42, 0x20),
+    grid_key("side-4", 0x43, 0x21),
+    grid_key("side-5", 0x44, 0x22),
+    grid_key("side-6", 0x45, 0x23),
+    grid_key("side-7", 0x46, 0x24),
+    grid_key("side-8", 0x47, 0x25),
+    grid_key("side-9", 0x48, 0x26),
+    grid_key("side-10", 0x49, 0x27),
+    grid_key("side-11", 0x4a, 0x2d),
+    grid_key("side-12", 0x4b, 0x2e),
+];
+
+const BUTTON_LISTS: [&[PhysicalButton]; 6] =
+    [BUTTONS, BASILISK_V2_BUTTONS, BASILISK_V3_BUTTONS, VIPER_V2_PRO_BUTTONS, VIPER_8K_BUTTONS, NAGA_V2_HYPERSPEED_BUTTONS];
 
 /// A physical button by config name, on any mouse in the table.
 pub fn physical_button(name: &str) -> Option<&'static PhysicalButton> {
@@ -871,8 +933,13 @@ impl Mouse {
             return Ok(Battery { percent: 100, charging: false, wired: true });
         }
         let level = self.raw(&cmd::get_battery_level())?;
-        let charging = self.raw(&cmd::get_charging_status())?;
-        Ok(Battery { percent: cmd::byte_to_percent(level.arguments[1]), charging: charging.arguments[1] != 0, wired: false })
+        let charging = match self.raw(&cmd::get_charging_status()) {
+            Ok(r) => r.arguments[1] != 0,
+            // A mouse on a replaceable cell (the Naga V2 HyperSpeed) has no charger to ask about.
+            Err(HidError::Status(crate::protocol::Status::NotSupported)) => false,
+            Err(e) => return Err(e),
+        };
+        Ok(Battery { percent: cmd::byte_to_percent(level.arguments[1]), charging, wired: false })
     }
 
     /// Seconds of inactivity before the mouse sleeps (60..=900).
@@ -1347,6 +1414,24 @@ mod tests {
         for (flank, side) in [("right-front", "back"), ("right-rear", "forward")] {
             assert_eq!(physical_button(flank).unwrap().default, physical_button(side).unwrap().default, "{flank}");
         }
+        // The Naga V2 HyperSpeed (issue 12): listed from a probe, writes confirmed by its owner.
+        // No back, forward or 0x60; the art expects the three clicks first.
+        let naga = DeviceSpec::find(0x00B4).unwrap();
+        assert!(naga.verified && naga.wireless && naga.battery && !naga.pairing && !naga.sensor_tracking);
+        assert!(!naga.supports_acceleration && !naga.supports_rotation);
+        assert_eq!(
+            (naga.dpi_max, naga.polling, naga.polling_rates, naga.buttons),
+            (30000, PollingStyle::Classic, &RATES_CLASSIC[..], NAGA_V2_HYPERSPEED_BUTTONS)
+        );
+        assert_eq!(crate::config_file_name(naga.config), "config-naga-v2-hyperspeed.toml");
+        assert_eq!(&NAGA_V2_HYPERSPEED_BUTTONS[..3], &BUTTONS[..3]);
+        assert_eq!(NAGA_V2_HYPERSPEED_BUTTONS.len(), 21);
+        assert!(NAGA_V2_HYPERSPEED_BUTTONS.iter().all(|b| !matches!(b.name, "back" | "forward" | "dpi")));
+        for n in 1..=12u8 {
+            let key = [0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2d, 0x2e][n as usize - 1];
+            let b = physical_button(&format!("side-{n}")).unwrap();
+            assert_eq!((b.code, b.default), (0x3f + n, ButtonFunction::key(0, key)), "side-{n}");
+        }
         // The Basilisk V3 (issue 5): listed from a probe, writes confirmed by its owner.
         let v3 = DeviceSpec::find(0x0099).unwrap();
         assert!(v3.verified && !v3.wireless && !v3.battery && !v3.supports_acceleration && !v3.supports_rotation);
@@ -1399,7 +1484,7 @@ mod tests {
         // the Basilisk V3 Pro over its cable and the Mouse Dock Pro (issue 9),
         // the Viper V2 Pro through its receiver (issue 6) and over its cable (issue 13),
         // and the Viper 8KHz (issue 14).
-        assert_eq!(DEVICES.iter().filter(|d| d.verified).count(), 12);
+        assert_eq!(DEVICES.iter().filter(|d| d.verified).count(), 13);
     }
 
     #[test]

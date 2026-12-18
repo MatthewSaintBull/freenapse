@@ -69,6 +69,7 @@ the unverified rows come from OpenRazer's device list.
 | Basilisk V3 Pro, wired | 0x00AA | 0x1f | classic `00/05` | 125, 500, 1000 | 30000 | ❓ | — | eXtreme (issue 9) |
 | Basilisk V3 Pro, Mouse Dock Pro | 0x00A4 | 0x1f | HyperPolling `00/40` | 125, 500 .. 8000 | 30000 | ❓ | ❓ | eXtreme (issue 9) |
 | Basilisk V3 Pro, HyperSpeed dongle | 0x00AB | 0x1f | classic | 125, 500, 1000 | 30000 | ❓ | — | nobody yet |
+| Naga V2 HyperSpeed, receiver | 0x00B4 | 0x1f | classic `00/05` | 125, 500, 1000 | 30000 | — | — | CuriousOctopus (receiver, issue 12) |
 | Any other Razer mouse (vendor 0x1532, 90-byte control report) | — | 0x1f | classic | 125, 500, 1000 | 30000 | — | — | read-only; `freenapse probe` |
 
 "Tracking page" is the Focus Pro lift-off page of `src/sensor.rs`; ❓ means
@@ -172,6 +173,35 @@ ignored on this mouse. The wired row was probed on the cable in
 verified by the same owner there: polling rate, DPI stages and a
 normal-layer button assignment write and read back; a Hypershift-layer
 write, macros and pairing were not tried.
+
+**Naga V2 HyperSpeed.** Listed from its owner's probe through the receiver
+in [issue #12](https://github.com/MatthewSaintBull/freenapse/issues/12)
+(firmware 1.0) and verified by that owner on the same link. Classic polling
+only (`00/c0` not supported), one onboard profile, no macro memory; the angle
+and Dynamic Sensitivity getters answer Failure, so those controls are off.
+It runs on a replaceable cell: the level, idle sleep and the low-battery
+threshold answer, and the charging read (`07/84`) is not supported, which
+the battery read takes as "not charging". The product id and the 30000 DPI
+maximum match OpenRazer's device list. Its receiver answers the paired list (`00/bf`, tid ff) but
+not the dongle firmware or serial. Its 21 buttons are in
+`NAGA_V2_HYPERSPEED_BUTTONS`: the three clicks, the wheel, the two buttons
+beside the left click at `0x0b` and `0x0c` (`dpi-up`, `dpi-down`), the wheel
+tilts `0x34` and `0x35`, and the twelve keys of the thumb grid at `0x40` to
+`0x4b` (`side-1` to `side-12`). There is no back or forward button (`0x04`,
+`0x05`) and no `0x60`. Those 21 are the 21 programmable controls Razer's
+product page lists. The probed mouse had been customised, so the defaults in
+the table are not read from it: DPI stage up and down is what Razer's page
+calls the two buttons, the keys 1 to 9, 0, - and = on the grid are as its
+owner remembers them, and scroll left and right on the tilts is still
+assumed. Its owner confirmed the order of the grid (`side-1` at `0x40`), the
+left tilt at `0x34` and the right at `0x35`, `0x0b` as the front one of the
+two buttons on the outer edge of the left click, and the AA cell; two grid
+keys assigned with the test build held, and so did the polling rate (1000
+and 125 Hz), a stage's DPI and the active stage, all still there after the
+receiver was unplugged and plugged back in. Codes `0x06`, `0x0d`, `0x14`, `0x15`, `0x27`,
+`0x58`, `0x59`, `0x71` and `0x72` also answered with a function, but match
+no button the mouse has, and are not listed. It keeps its settings in
+`config-naga-v2-hyperspeed.toml`.
 
 **Viper 8KHz.** Wired only, probed and verified by its owner on the cable in
 [issue #14](https://github.com/MatthewSaintBull/freenapse/issues/14) (firmware
