@@ -2,12 +2,14 @@
 
 ## Unreleased
 
-- The Razer Naga V2 HyperSpeed is in the device table: product id 0x00B4
-  through its receiver, from the probe its owner posted (issue 12). Classic
-  polling (125, 500, 1000 Hz), 30000 DPI, no macro memory, one onboard
-  profile, no angle or Dynamic Sensitivity controls, and its settings in
-  `config-naga-v2-hyperspeed.toml`. The row stays read-only until an owner
-  confirms writes with the "Allow writes to this mouse" switch.
+- The Razer Naga V2 HyperSpeed is supported and verified through its
+  receiver: product id 0x00B4, from the probe its owner posted (issue 12).
+  Classic polling (125, 500, 1000 Hz), 30000 DPI, no macro memory, one
+  onboard profile, no angle or Dynamic Sensitivity controls, and its settings
+  in `config-naga-v2-hyperspeed.toml`. Its owner confirmed button
+  assignments, the polling rate, a stage's DPI and the active stage, all kept
+  after the receiver was unplugged, so freenapse writes to it without the
+  "Allow writes to this mouse" switch.
 - Its 21 buttons can be assigned: the three clicks, the wheel and its tilts,
   the two buttons beside the left click (`dpi-up`, `dpi-down`) and the twelve
   keys of the thumb grid, `side-1` to `side-12` in the config. The Customize

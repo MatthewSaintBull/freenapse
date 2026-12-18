@@ -192,11 +192,12 @@ pub const DEVICES: &[DeviceSpec] = &[
     // no macro memory, one onboard profile, and its own 21 buttons. It runs on a replaceable cell:
     // the level, idle sleep and the low-battery threshold answer, the charging read does not
     // (an AA cell and no USB port, its owner says). The product id and the 30000 DPI maximum
-    // match OpenRazer's device list. Its owner assigned two grid keys with the test build and
-    // they held; the polling rate, DPI and stages have not been written yet.
+    // match OpenRazer's device list. Verified by its owner with the test build: button
+    // assignments, the polling rate (1000 and 125 Hz), a stage's DPI and the active stage,
+    // all still there after the receiver was unplugged and plugged back in.
     DeviceSpec {
         config: Some("naga-v2-hyperspeed"),
-        ..spec!(0x00B4, "Razer Naga V2 HyperSpeed", wireless true, tid 0x1f, Classic, RATES_CLASSIC, dpi 30000, sensor false, pairing false, verified false, acceleration false, rotation false, buttons NAGA_V2_HYPERSPEED_BUTTONS)
+        ..spec!(0x00B4, "Razer Naga V2 HyperSpeed", wireless true, tid 0x1f, Classic, RATES_CLASSIC, dpi 30000, sensor false, pairing false, verified true, acceleration false, rotation false, buttons NAGA_V2_HYPERSPEED_BUTTONS)
     },
 ];
 
@@ -1412,10 +1413,10 @@ mod tests {
         for (flank, side) in [("right-front", "back"), ("right-rear", "forward")] {
             assert_eq!(physical_button(flank).unwrap().default, physical_button(side).unwrap().default, "{flank}");
         }
-        // The Naga V2 HyperSpeed (issue 12): listed from a probe, read-only until its owner confirms
-        // writes. No back, forward or 0x60; the art expects the three clicks first.
+        // The Naga V2 HyperSpeed (issue 12): listed from a probe, writes confirmed by its owner.
+        // No back, forward or 0x60; the art expects the three clicks first.
         let naga = DeviceSpec::find(0x00B4).unwrap();
-        assert!(!naga.verified && naga.wireless && naga.battery && !naga.pairing && !naga.sensor_tracking);
+        assert!(naga.verified && naga.wireless && naga.battery && !naga.pairing && !naga.sensor_tracking);
         assert!(!naga.supports_acceleration && !naga.supports_rotation);
         assert_eq!(
             (naga.dpi_max, naga.polling, naga.polling_rates, naga.buttons),
@@ -1482,7 +1483,7 @@ mod tests {
         // the Basilisk V3 Pro over its cable and the Mouse Dock Pro (issue 9),
         // the Viper V2 Pro through its receiver (issue 6) and over its cable (issue 13),
         // and the Viper 8KHz (issue 14).
-        assert_eq!(DEVICES.iter().filter(|d| d.verified).count(), 12);
+        assert_eq!(DEVICES.iter().filter(|d| d.verified).count(), 13);
     }
 
     #[test]
