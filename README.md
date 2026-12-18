@@ -26,6 +26,7 @@ writes only to the rows an owner of that mouse has verified:
 | **Basilisk V3** (all 13 buttons with the scroll-mode button; no lighting yet) | verified |
 | **Viper V3 Pro SE**, wired and through its HyperSpeed receiver | verified |
 | **Basilisk V3 Pro**, wired or through the Mouse Dock Pro (all 13 buttons; no lighting yet) | verified |
+| **Basilisk Ultimate** through its wireless receiver (the wired row is listed, not probed yet) | verified |
 | **Viper V2 Pro**, wired or through its bundled receiver | verified |
 | **Viper 8KHz** (with the two buttons on its right flank) | verified |
 | **Naga V2 HyperSpeed** through its receiver (all 21 buttons, with the 12-key thumb grid) | verified |

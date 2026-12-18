@@ -70,6 +70,8 @@ the unverified rows come from OpenRazer's device list.
 | Basilisk V3 Pro, Mouse Dock Pro | 0x00A4 | 0x1f | HyperPolling `00/40` | 125, 500 .. 8000 | 30000 | ❓ | ❓ | eXtreme (issue 9) |
 | Basilisk V3 Pro, HyperSpeed dongle | 0x00AB | 0x1f | classic | 125, 500, 1000 | 30000 | ❓ | — | nobody yet |
 | Naga V2 HyperSpeed, receiver | 0x00B4 | 0x1f | classic `00/05` | 125, 500, 1000 | 30000 | — | — | CuriousOctopus (receiver, issue 12) |
+| Basilisk Ultimate (wired) | 0x0086 | 0x1f | classic `00/05` | 125, 500, 1000 | 20000 | — | — | nobody yet (not probed) |
+| Basilisk Ultimate (wireless receiver) | 0x0088 | 0x1f | classic `00/05` | 125, 500, 1000 | 20000 | — | — | ProGaMEr110521 |
 | Any other Razer mouse (vendor 0x1532, 90-byte control report) | — | 0x1f | classic | 125, 500, 1000 | 30000 | — | — | read-only; `freenapse probe` |
 
 "Tracking page" is the Focus Pro lift-off page of `src/sensor.rs`; ❓ means
@@ -95,6 +97,23 @@ low-battery mode, and the tray shows it as wired), rejects rotation and
 Dynamic Sensitivity, and keeps its settings in `config-basilisk-v2.toml`.
 Lighting: logo LED `0x04` and wheel LED `0x01`, effects `0x0f/0x02`
 (off `00`, static `01`, breathing `02`, spectrum `03`), brightness `0x0f/0x04`.
+
+**Basilisk Ultimate.** Listed from my probe through the wireless
+receiver (firmware 1.7): classic polling only (the HyperPolling getter answers
+NotSupported), a battery with idle sleep and low-battery threshold, angle and
+Dynamic Sensitivity getters answer Failure, macro memory (ids up to 100,
+360448 bytes), five onboard profiles (one stored, the active-profile get
+answers). Its 13 buttons are the Basilisk V2's (`BASILISK_V2_BUTTONS`), with
+the same factory defaults the probe read, clutch 788 DPI included. The
+receiver's paired list (tid `0xff`, `00/bf`) answers NotSupported, so pairing
+stays off. Lighting is not listed: its zones' commands have not been probed.
+The wired row (0x0086, from OpenRazer's list) was not probed — I
+could not connect the cable — and shares its config, `config-basilisk-ultimate.toml`.
+The Mouse Dock that charges this mouse (0x007e) is a separate accessory whose
+USB port takes the receiver; it is not a mouse row. I confirmed DPI
+stages, polling and button writes on both layers through the receiver, so
+that row is verified; onboard macros, profile switching and the Power
+settings were not tried.
 
 **Basilisk V3.** Listed from its owner's probe over the cable in
 [issue #5](https://github.com/MatthewSaintBull/freenapse/issues/5) (firmware

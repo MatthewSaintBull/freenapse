@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- The Razer Basilisk Ultimate is in the device table, from my probe
+  through the wireless receiver (firmware 1.7): product ids 0x0086 (wired, not
+  probed yet) and 0x0088 (receiver), classic polling, 20000 DPI, a battery,
+  the Basilisk V2's 13 buttons with the same factory defaults, macro memory
+  and five onboard profiles, in `config-basilisk-ultimate.toml`. I confirmed
+  DPI stages, polling and button writes on both layers through the receiver,
+  so that row is verified; the wired row stays read-only. Its lighting is
+  not listed yet.
+
 ## 0.5.6 (2026-12-18)
 
 - The Razer Naga V2 HyperSpeed is supported and verified through its

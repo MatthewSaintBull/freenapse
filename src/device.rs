@@ -155,6 +155,25 @@ pub const DEVICES: &[DeviceSpec] = &[
         config: Some("basilisk-v2"),
         ..spec!(0x0085, "Razer Basilisk V2", wireless false, tid 0x1f, Classic, RATES_CLASSIC, dpi 20000, sensor false, pairing false, verified true, acceleration false, rotation false, buttons BASILISK_V2_BUTTONS)
     },
+    // The Basilisk Ultimate, from my probe through its wireless receiver (firmware 1.7):
+    // classic polling only (the HyperPolling getter answers NotSupported), a battery, the angle
+    // and Dynamic Sensitivity getters answer Failure, macro memory (ids up to 100, 360448 bytes),
+    // five onboard profiles (one stored). Its 13 buttons are the Basilisk V2's, with the same
+    // defaults (probe scan; clutch 788 DPI). The dongle's paired list (00/bf, tid ff) answers
+    // NotSupported, so pairing stays off. Its lighting zones are not listed: nobody has probed
+    // their commands. The wired row was not probed (product id and DPI max from OpenRazer's list;
+    // I could not connect the cable). One config file for the two links. The Mouse Dock
+    // that charges it (0x007e) is a separate accessory, whose USB port takes the receiver; it is
+    // not a mouse row. I confirmed DPI stages, polling and button writes on both layers
+    // through the receiver, so the receiver row is verified; the wired row stays unverified.
+    DeviceSpec {
+        config: Some("basilisk-ultimate"),
+        ..spec!(0x0086, "Razer Basilisk Ultimate (wired)", wireless false, tid 0x1f, Classic, RATES_CLASSIC, dpi 20000, sensor false, pairing false, verified false, acceleration false, rotation false, buttons BASILISK_V2_BUTTONS)
+    },
+    DeviceSpec {
+        config: Some("basilisk-ultimate"),
+        ..spec!(0x0088, "Razer Basilisk Ultimate (wireless)", wireless true, tid 0x1f, Classic, RATES_CLASSIC, dpi 20000, sensor false, pairing false, verified true, acceleration false, rotation false, buttons BASILISK_V2_BUTTONS)
+    },
     // From its owner's probe over the cable (issue 5): no battery, classic polling, angle and
     // Dynamic Sensitivity refused, macro memory, five onboard profiles. That owner confirmed DPI, polling and button writes on
     // both layers; macros, profile switching and the wheel tilts were not tried.
@@ -1467,6 +1486,17 @@ mod tests {
         let b = DeviceSpec::find(0x0085).unwrap();
         assert!(b.verified && !b.battery && b.lighting.len() == 2);
         assert_eq!(crate::config_file_name(b.config), "config-basilisk-v2.toml");
+        // The Basilisk Ultimate (my probe through the receiver, firmware 1.7): one mouse
+        // over the cable and through its receiver, the Basilisk V2's buttons and defaults, classic
+        // polling. I confirmed writes through the receiver; the wired row is not probed yet.
+        for pid in [0x0086, 0x0088] {
+            let u = DeviceSpec::find(pid).unwrap();
+            assert!(u.battery && !u.sensor_tracking && !u.pairing && !u.supports_acceleration && !u.supports_rotation, "{}", u.name);
+            assert_eq!((u.dpi_max, u.polling, u.polling_rates, u.buttons, u.transaction_id), (20000, PollingStyle::Classic, &RATES_CLASSIC[..], BASILISK_V2_BUTTONS, 0x1f), "{}", u.name);
+            assert_eq!(crate::config_file_name(u.config), "config-basilisk-ultimate.toml");
+        }
+        assert!(!DeviceSpec::find(0x0086).unwrap().wireless && DeviceSpec::find(0x0088).unwrap().wireless);
+        assert!(!DeviceSpec::find(0x0086).unwrap().verified && DeviceSpec::find(0x0088).unwrap().verified, "only the receiver row is verified");
         assert_eq!(crate::config_file_name(DeviceSpec::find(0x00C8).unwrap().config), "config-pro-click-v2-vertical.toml");
         // Wired and wireless Pro Click are one mouse: one config file, the wired row still unverified.
         let pc_wired = DeviceSpec::find(0x00C7).unwrap();
@@ -1483,8 +1513,9 @@ mod tests {
         // the Basilisk V3 (issue 5), the Viper V3 Pro SE, wired and through its receiver (issue 8),
         // the Basilisk V3 Pro over its cable and the Mouse Dock Pro (issue 9),
         // the Viper V2 Pro through its receiver (issue 6) and over its cable (issue 13),
-        // and the Viper 8KHz (issue 14).
-        assert_eq!(DEVICES.iter().filter(|d| d.verified).count(), 13);
+        // the Viper 8KHz (issue 14), the Naga V2 HyperSpeed through its receiver (issue 12),
+        // and the Basilisk Ultimate through its receiver.
+        assert_eq!(DEVICES.iter().filter(|d| d.verified).count(), 14);
     }
 
     #[test]
