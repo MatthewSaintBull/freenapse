@@ -26,7 +26,6 @@ pub mod macros;
 pub mod player;
 pub mod probe;
 pub mod protocol;
-mod ru;
 pub mod sensor;
 pub mod tray;
 pub mod ui;

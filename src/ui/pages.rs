@@ -2,7 +2,7 @@
 
 #![allow(non_snake_case, unsafe_op_in_unsafe_fn)]
 
-use crate::i18n::{format_message, tr};
+use crate::i18n::{Language, current_language, format_message, labels, tr};
 use windows_sys::Win32::Foundation::{POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::HDC;
 
@@ -605,7 +605,7 @@ fn performance(ui: &Ui, f: &mut Form) {
         f.toggle(tr("Enable Dynamic Sensitivity"), tr("The mouse scales its sensitivity with how fast you move it (stored onboard)"), a.enabled, Id::AccelOn);
         if a.enabled {
             let mode = a.mode().unwrap_or(Mode::Classic);
-            let modes = [Mode::Classic, Mode::Natural, Mode::Jump, Mode::Custom].map(|m| tr(m.label()).to_string());
+            let modes = labels(CURVE_MODES.map(|m| m.label()));
             f.chips(tr("Curve"), "", &modes, Some(mode as usize), Id::AccelMode);
             f.gap(4);
             if mode == Mode::Custom {
@@ -664,6 +664,8 @@ pub const LIGHT_COLORS: [(&str, [u8; 3]); 8] = [
     ("White", [0xff, 0xff, 0xff]),
 ];
 
+const CURVE_MODES: [Mode; 4] = [Mode::Classic, Mode::Natural, Mode::Jump, Mode::Custom];
+
 fn lighting(ui: &Ui, f: &mut Form) {
     use crate::lighting::Effect;
     let cfg = &ui.cfg;
@@ -685,7 +687,7 @@ fn lighting(ui: &Ui, f: &mut Form) {
         let sub = if e.is_none() { tr("Not set: the mouse keeps the effect it has") } else { "" };
         f.chips(title, sub, &kinds, sel, Id::LightEffect(i));
         if let Some(e @ (Effect::Static(_) | Effect::Breathing(_) | Effect::BreathingRandom)) = e {
-            let mut colors: Vec<String> = LIGHT_COLORS.iter().map(|(l, _)| tr(l).to_string()).collect();
+            let mut colors: Vec<String> = labels(LIGHT_COLORS.map(|(label, _)| label)).into();
             if !matches!(e, Effect::Static(_)) {
                 colors.push(tr("Random").into());
             }
@@ -711,7 +713,8 @@ fn tile_summary(cfg: &crate::config::Config, g: &crate::config::GameConfig) -> S
         Some(p) => format_message("{p} Hz", &[("p", format!("{}", p))]),
         None => format_message("{} Hz", &[("0", format!("{}", cfg.polling.game_rate))]),
     };
-    if crate::i18n::is_russian() { format!("{stage}\n{polling}") } else { format!("{stage}  ·  {polling}") }
+    let separator = current_language().summary_separator();
+    format!("{stage}{separator}{polling}")
 }
 
 /// Launcher name shown on a tile while hovering it.
@@ -857,10 +860,7 @@ fn game_settings(ui: &Ui, f: &mut Form, g: &crate::config::GameConfig, rates: &[
         &if n == 0 {
             tr("same as the Normal layout").to_string()
         } else {
-            format_message(
-                "{n} assignment{} of its own, the rest as in the Normal layout",
-                &[("n", format!("{}", n)), ("0", (if n == 1 { "" } else { "s" }).to_string())],
-            )
+            format_message("Custom assignments: {n}; remaining buttons use the Normal layout", &[("n", n.to_string())])
         },
     );
     f.buttons(&[(tr("Edit button layout"), Id::GameButtons, true), (tr("Remove profile"), Id::GameRemove, false)]);
@@ -1101,7 +1101,7 @@ pub fn options_for(cat: usize, stages: usize) -> Vec<(String, String)> {
 fn pretty_button(name: &str) -> String {
     // The keys of a thumb grid (the Naga V2 HyperSpeed's twelve).
     if let Some(n) = name.strip_prefix("side-") {
-        return format!("Side button {n}");
+        return format_message("Side button {n}", &[("n", n.to_string())]);
     }
     match name {
         "left" => tr("Left click"),
@@ -1202,7 +1202,7 @@ pub fn pretty_spec(spec: Option<&str>, own: &str, buttons: &[PhysicalButton], ma
                 .map(|p| {
                     let p = p.trim();
                     if let Some(k) = p.strip_prefix("kp-") {
-                        format!("Numpad {k}")
+                        format_message("Numpad {k}", &[("k", k.to_string())])
                     } else if p.len() == 1 {
                         p.to_uppercase()
                     } else {
@@ -1214,7 +1214,7 @@ pub fn pretty_spec(spec: Option<&str>, own: &str, buttons: &[PhysicalButton], ma
             format_message("Key: {}", &[("0", parts.join(" + ").to_string())])
         }
         // A function read from the mouse that freenapse has no name for: its bytes.
-        Some(s) if s.starts_with("raw:") => format!("Unnamed function ({})", &s[4..]),
+        Some(s) if s.starts_with("raw:") => format_message("Unnamed function ({})", &[("0", s[4..].to_string())]),
         Some(s) => s.to_string(),
     }
 }
@@ -1255,7 +1255,7 @@ fn customize(ui: &Ui, f: &mut Form) {
         }
         let mut sub = pretty_spec(spec, name, buttons, &cfg.macros);
         if inherited {
-            sub.push_str(" · from Normal");
+            sub.push_str(tr(" · from Normal"));
         }
         f.push(Id::SelectButton(i), f.x + PAD, f.y, list_w, row_h - 4, Kind::Row { title: pretty_button(name), sub, selected: ui.sel().name == name });
         f.y += row_h;
@@ -1294,7 +1294,7 @@ fn customize(ui: &Ui, f: &mut Form) {
     };
     let assign = tr("Assign");
     f.section_icon(&format!("{assign} {}{layer_title}", pretty_button(name)), Some(Icon::Edit));
-    let cats = CATEGORIES.map(|s| tr(s).to_string());
+    let cats = labels(CATEGORIES);
     // A function kept by its bytes belongs to none of the categories: no chip is lit.
     let unnamed = spec.is_some_and(|s| s.starts_with("raw:"));
     f.chips_wide(tr("Function"), &cats, if unnamed { None } else { Some(cat) }, Id::Category(0));
@@ -1317,7 +1317,7 @@ fn customize(ui: &Ui, f: &mut Form) {
             if base.starts_with("key:") {
                 turbo_controls(f, rate);
             }
-            f.note("Names: a-z, 0-9, f1-f24, enter, esc, tab, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, the punctuation keys, and kp-0 to kp-9, kp-enter, kp-plus, kp-minus, kp-multiply, kp-divide, kp-dot for the keypad. Modifiers: ctrl, shift, alt, win, e.g. ctrl+shift+c.");
+            f.note(tr("Names: a-z, 0-9, f1-f24, enter, esc, tab, space, backspace, delete, home, end, pageup, pagedown, up, down, left, right, the punctuation keys, and kp-0 to kp-9, kp-enter, kp-plus, kp-minus, kp-multiply, kp-divide, kp-dot for the keypad. Modifiers: ctrl, shift, alt, win, e.g. ctrl+shift+c."));
         }
         CAT_MACRO => {
             let bound = spec.and_then(|s| parse_button(s).ok().flatten()).and_then(|f| f.macro_binding());
@@ -1325,7 +1325,7 @@ fn customize(ui: &Ui, f: &mut Form) {
             let sel = bound.and_then(|(id, _)| cfg.macros.iter().position(|m| m.id == id));
             f.chips_wide(tr("Macro"), &names, sel, Id::Option(0));
             let play = bound.map(|(_, p)| p).unwrap_or(Playback::Times(1));
-            f.chips_wide(tr("Playback"), &PLAYBACKS.map(|s| tr(s).to_string()), Some(playback_index(play)), Id::MacroPlay);
+            f.chips_wide(tr("Playback"), &labels(PLAYBACKS), Some(playback_index(play)), Id::MacroPlay);
             if let Playback::Times(n) = play {
                 if n > 1 {
                     f.slider(tr("Repeat count"), "", 2, macros::TIMES_MAX as i32, 1, n as i32, |v| format!("{v} x"), Id::MacroTimes);
@@ -1353,7 +1353,7 @@ fn customize(ui: &Ui, f: &mut Form) {
         }
         CAT_HYPERSHIFT => f.note(tr("While this button is held, the Hypershift layer is active: all other buttons use their Hypershift assignment.")),
         CAT_DISABLED => f.note(tr("The button does nothing.")),
-        _ if unnamed => f.note("A function read from the mouse that freenapse has no name for. It stays as it is until you pick another one; Default puts the button's own function back."),
+        _ if unnamed => f.note(tr("A function read from the mouse that freenapse has no name for. It stays as it is until you pick another one; Default puts the button's own function back.")),
         _ => f.note(tr("The button's own function. Assignments are stored in the mouse (onboard profile 1), so they work without any software running.")),
     }
 
@@ -1444,8 +1444,8 @@ fn app(ui: &Ui, f: &mut Form) {
     f.chips(
         tr("Language"),
         tr("Changes immediately. Saved on this computer; mouse settings are unchanged."),
-        &["English".into(), "Русский".into()],
-        Some(usize::from(crate::i18n::is_russian())),
+        &Language::ALL.iter().map(|language| language.label().to_string()).collect::<Vec<_>>(),
+        Language::ALL.iter().position(|language| *language == current_language()),
         Id::Language,
     );
     f.section_icon(tr("Tray app"), Some(Icon::Program));
@@ -2015,6 +2015,16 @@ unsafe fn draw_mouse_art(scale: f32, buttons: &[PhysicalButton], fonts: &Fonts, 
             label(i, text_, POINT { x: dx(rt + 4), y: dy(g.top + g.h * frac / 100) }, false);
         }
     }
+}
+
+#[cfg(test)]
+pub(super) fn dynamic_translation_keys() -> Vec<(&'static str, Vec<&'static str>)> {
+    vec![
+        ("CATEGORIES", CATEGORIES.to_vec()),
+        ("PLAYBACKS", PLAYBACKS.to_vec()),
+        ("LIGHT_COLORS", LIGHT_COLORS.map(|(label, _)| label).to_vec()),
+        ("CURVE_MODES", CURVE_MODES.map(|mode| mode.label()).to_vec()),
+    ]
 }
 
 #[cfg(test)]
