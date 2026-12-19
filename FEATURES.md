@@ -22,6 +22,15 @@ freenapse: one `freenapse.exe` (~0.9 MB: tray icon, settings window and CLI), no
 
 ### The settings window
 
+The settings window and common tray messages support English and Russian.
+The language selector is on Settings; it takes effect without restarting.
+The app-wide preference is stored in `ui.toml` beside the mouse config, using
+`language = "en"` or `language = "ru"`. It is independent of onboard settings,
+game profiles and the mouse-specific files. A language change neither sends
+hardware commands nor reimports or renders a mouse config. Translations are
+original project contributions; no Razer strings or assets are included.
+
+
 `freenapse.exe` carries a settings window with the controls of Synapse's mouse
 page in a game-client layout: a navigation sidebar (Customize / Performance /
 Calibration / Power / Games / Roadmap, Settings, and a device card with the
